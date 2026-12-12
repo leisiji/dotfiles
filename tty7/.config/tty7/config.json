@@ -10,7 +10,7 @@
   "font_family_italic": null,
   "font_features": null,
   "font_thicken": true,
-  "font_size": 12.0,
+  "font_size": 14.0,
   "line_height": 1.35,
   "terminal_padding": 0.0,
   "ui_font_size": 16.0,
@@ -27,53 +27,59 @@
   "dim_inactive_panes": true,
   "auto_hide_titlebar_buttons": false,
   "keybindings": {
-    "SplitDown": [
-      "alt-n _"
-    ],
-    "FocusNextPane": [
-      "alt-p"
-    ],
-    "ToggleEditorProblems": [],
-    "FindInTerminal": [
-      "alt-n /"
-    ],
     "NextTab": [
       "secondary-shift-m"
-    ],
-    "ToggleFullscreen": [
-      "alt-enter"
-    ],
-    "ActivateTab2": [
-      "alt-n 2"
     ],
     "FocusPaneLeft": [
       "alt-n h"
     ],
-    "RenameTab": [
-      "alt-n ,"
-    ],
-    "FocusPaneUp": [
-      "alt-n k"
-    ],
-    "CloseActiveTab": [
-      "alt-n x"
-    ],
-    "NewTab": [
-      "alt-n c"
-    ],
-    "FocusPaneDown": [
-      "alt-n j"
-    ],
-    "FocusPaneRight": [
-      "alt-n l"
+    "ToggleCopyMode": [
+      "alt-i"
     ],
     "SplitRight": [
       "alt-n -"
     ],
+    "InsertNewline": [],
+    "FocusPaneRight": [
+      "alt-n l"
+    ],
+    "CloseActiveTab": [
+      "alt-n x"
+    ],
+    "SplitDown": [
+      "alt-n _"
+    ],
+    "ToggleEditorProblems": [],
     "ActivateTab1": [
       "alt-n 1"
     ],
-    "InsertNewline": []
+    "NewTab": [
+      "alt-n c"
+    ],
+    "PasteText": [
+      "secondary-shift-v"
+    ],
+    "ActivateTab2": [
+      "alt-n 2"
+    ],
+    "FocusPaneDown": [
+      "alt-n j"
+    ],
+    "RenameTab": [
+      "alt-n ,"
+    ],
+    "FocusNextPane": [
+      "alt-p"
+    ],
+    "ToggleFullscreen": [
+      "alt-enter"
+    ],
+    "FindInTerminal": [
+      "alt-n /"
+    ],
+    "FocusPaneUp": [
+      "alt-n k"
+    ]
   },
   "keybinding_preset": "tmux",
   "prefix": "alt-n",
@@ -83,14 +89,15 @@
   "link_file_open": "internal",
   "link_file_command": null,
   "ssh_loopback_forward": true,
-  "cursor_blink": true,
+  "cursor_blink": false,
   "scrollback_limit": 10000,
   "new_tab_position": "after-current",
   "tab_bar_position": "bottom",
-  "tab_bar_style": "tmux",
-  "tab_bar_height": 16.0,
+  "tmux_tabs": true,
+  "tab_bar_height": 32.0,
   "sidebar_width": 260.0,
   "sidebar_collapsed": true,
+  "sidebar_visible": null,
   "right_panel_visible": false,
   "right_panel_width": 280.0,
   "right_panel_tab": "info",
@@ -147,7 +154,12 @@
   "command_frecency": {},
   "agent_commands": {},
   "agent_launch": {},
-  "agent_frecency": {},
+  "agent_frecency": {
+    "pi": {
+      "count": 9,
+      "last_used": 1796680680
+    }
+  },
   "worktree_setup_trust": {},
   "hidden_agent_sessions": [],
   "restore_agent_sessions": true,
