@@ -3,5 +3,10 @@ use = "yazi-rs/plugins:vcs-files"
 rev = "9166202"
 hash = "4f2a05edce73aef2bceb2ee2c134c8f2"
 
+[[plugin.deps]]
+use = "yazi-rs/plugins:zoom"
+rev = "8fcb469"
+hash = "558bbb58e3dd36d488280a8f10e7b904"
+
 [flavor]
 deps = []
