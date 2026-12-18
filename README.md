@@ -18,6 +18,8 @@ cargo install flash_tmux tree-sitter-cli emmylua_ls emmylua_formatter \
     emmylua_check emmylua_doc_cli
 # cargo install makefile-lsp
 go install github.com/owenrumney/make-ls/cmd/make-ls@latest
+
+ya pkg install
 ```
 
 language-server, linter, formatter

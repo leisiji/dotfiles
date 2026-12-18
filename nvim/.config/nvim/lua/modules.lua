@@ -329,6 +329,7 @@ local m = {
       open_for_directories = true,
       keymaps = {
         show_help = "<f1>",
+        open_file_in_tab = "<cr>",
       },
     },
     init = function()
