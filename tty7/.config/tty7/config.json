@@ -49,6 +49,9 @@
     "SplitDown": [
       "alt-n _"
     ],
+    "ShowRightPanelFiles": [
+      "alt-n b"
+    ],
     "ToggleEditorProblems": [],
     "ActivateTab1": [
       "alt-n 1"
@@ -100,7 +103,7 @@
   "sidebar_visible": null,
   "right_panel_visible": false,
   "right_panel_width": 280.0,
-  "right_panel_tab": "info",
+  "right_panel_tab": "files",
   "diff_view": "split",
   "document_layout": "dock",
   "document_ratio": 0.5,
@@ -156,8 +159,8 @@
   "agent_launch": {},
   "agent_frecency": {
     "pi": {
-      "count": 9,
-      "last_used": 1796680680
+      "count": 12,
+      "last_used": 1797172363
     }
   },
   "worktree_setup_trust": {},

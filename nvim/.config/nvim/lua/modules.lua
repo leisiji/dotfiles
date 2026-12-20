@@ -88,13 +88,6 @@ local m = {
     end,
   },
   {
-    "mfussenegger/nvim-jdtls",
-    ft = "java",
-    config = function()
-      require("plugins.java").config()
-    end,
-  },
-  {
     "folke/lazydev.nvim",
     ft = "lua", -- only load on lua files
     opts = {},

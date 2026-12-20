@@ -12,9 +12,9 @@ Minimal development on terminal:
 sudo pacman -S \
     zsh fzf universal-ctags duf dust global glow rust-analyzer gopls \
     jq bat ripgrep fd eza hexyl lazygit yazi zoxide bottom starship atuin \
-    cmake-language-server stylua clang tmux bear lua-language-server \
+    cmake-language-server stylua clang tmux bear \
     neovim bun termusic
-cargo install flash_tmux tree-sitter-cli emmylua_ls emmylua_formatter \
+cargo install tree-sitter-cli emmylua_ls emmylua_formatter \
     emmylua_check emmylua_doc_cli
 # cargo install makefile-lsp
 go install github.com/owenrumney/make-ls/cmd/make-ls@latest
