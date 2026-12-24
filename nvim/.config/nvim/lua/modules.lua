@@ -53,7 +53,7 @@ local m = {
       {
         "<C-p>",
         function()
-          require("fff").find_files()
+          require("fff").find_files(require("utils.fff_source").with_dir())
         end,
       },
       {
@@ -84,9 +84,21 @@ local m = {
         end,
       },
       {
+        "<leader><leader>z",
+        function()
+          require("utils.fff_source").zoxide()
+        end,
+      },
+      {
+        "<M-u>",
+        function()
+          require("utils.fff_source").repo_files()
+        end,
+      },
+      {
         "<leader>fg",
         function()
-          require("fff").live_grep()
+          require("fff").live_grep(require("utils.fff_source").with_dir())
         end,
       },
     },
@@ -327,7 +339,7 @@ local m = {
       open_for_directories = true,
       keymaps = {
         show_help = "<f1>",
-        open_file_in_tab = "<cr>",
+        -- open_file_in_tab = "<cr>",
         change_working_directory = "<c-c>",
       },
     },

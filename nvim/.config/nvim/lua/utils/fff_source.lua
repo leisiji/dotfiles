@@ -12,14 +12,46 @@
 --     match_ranges = { { start_byte, end_byte } }, is_definition }
 local M = {}
 
-local function base_path()
-  return vim.fs.normalize(require("fff.conf").get().base_path or vim.fn.getcwd())
+--- Find the git root containing `dir` (or nil when not inside a repo).
+---@param dir string
+---@return string|nil
+local function git_root(dir)
+  if dir == nil or dir == "" or vim.fn.isdirectory(dir) ~= 1 then
+    return nil
+  end
+  local found = vim.fs.find({ ".git" }, { upward = true, path = dir, limit = 1 })[1]
+  if not found then
+    return nil
+  end
+  return vim.fs.normalize(vim.fs.dirname(found))
 end
 
-local function to_relative(abs_path)
-  local base = base_path()
-  if vim.startswith(abs_path, base .. "/") then
-    return abs_path:sub(#base + 2)
+local function realpath(path)
+  return vim.uv.fs_realpath(path) or path
+end
+
+--- Directory every fff picker should search: the git root that contains the
+--- current buffer, falling back to the buffer's own directory, then to the
+--- process cwd (git root of cwd if there is one).
+---@return string
+function M.search_dir()
+  local file = vim.fn.expand("%:p")
+  local dir = file ~= "" and vim.fs.dirname(vim.fs.normalize(file)) or vim.fs.normalize(vim.fn.getcwd())
+  return git_root(dir) or dir
+end
+
+--- Merge the buffer's git root as `cwd` into fff picker options.
+---@param opts? table
+---@return table
+function M.with_dir(opts)
+  return vim.tbl_extend("force", opts or {}, { cwd = M.search_dir() })
+end
+
+local function to_relative(abs_path, base)
+  local p = realpath(base)
+  local prefix = p == "/" and "/" or (p .. "/")
+  if vim.startswith(abs_path, prefix) then
+    return abs_path:sub(#prefix + 1)
   end
   return abs_path
 end
@@ -31,14 +63,15 @@ end
 ---@param opts? table extra options forwarded to `fff.live_grep` (e.g. `on_submit`)
 function M.open(title, items, opts)
   local fuzzy = require("fff.fuzzy")
+  local base = M.search_dir()
 
   -- Normalise incoming items once, keeping any extra fields (e.g. `_bufnr`).
   local source = {}
   for _, it in ipairs(items) do
-    local abs = vim.fs.normalize(it.filename or it.relative_path or "")
+    local abs = vim.fs.normalize(realpath(it.filename or it.relative_path or ""))
     if abs ~= "" then
       source[#source + 1] = vim.tbl_extend("force", it, {
-        relative_path = to_relative(abs),
+        relative_path = to_relative(abs, base),
         name = vim.fs.basename(abs),
         line_number = it.lnum or it.line_number or 1,
         col = math.max(0, (it.col or 1) - 1), -- fff expects 0-based byte col
@@ -100,7 +133,7 @@ function M.open(title, items, opts)
 
   -- A blank query is short-circuited by fff before reaching live_grep, so
   -- pre-fill a single space to render the full list immediately.
-  local open_opts = vim.tbl_extend("force", opts or {}, { title = title, query = " " })
+  local open_opts = vim.tbl_extend("force", opts or {}, { title = title, query = " ", cwd = base })
   local ok, err = pcall(require("fff").live_grep, open_opts)
   if not ok then
     restore()
@@ -256,26 +289,174 @@ function M.help()
   })
 end
 
+--- Zoxide directories (most frecent first). Selecting one opens the fff file
+--- picker rooted at that directory.
+function M.zoxide()
+  if vim.fn.executable("zoxide") ~= 1 then
+    vim.notify("zoxide executable not found", vim.log.levels.WARN)
+    return
+  end
+
+  local lines = vim.fn.systemlist({ "zoxide", "query", "-l", "--score" })
+  if vim.v.shell_error ~= 0 then
+    vim.notify("zoxide query failed: " .. table.concat(lines, " "), vim.log.levels.WARN)
+    return
+  end
+
+  local items = {}
+  for _, line in ipairs(lines) do
+    -- `<score> <path>` (score is right-aligned, so allow leading spaces)
+    local path = line:match("^%s*[%d%.]+%s+(.+)$")
+    if path and vim.fn.isdirectory(path) == 1 then
+      items[#items + 1] = {
+        filename = path,
+        lnum = 1,
+        col = 1,
+        text = vim.fn.fnamemodify(path, ":~"),
+        _dir = path,
+      }
+    end
+  end
+
+  if #items == 0 then
+    vim.notify("No zoxide directories", vim.log.levels.INFO)
+    return
+  end
+
+  M.open("Zoxide", items, {
+    on_submit = function(item, ctx)
+      local dir = item._dir or (ctx and ctx.path)
+      if dir and vim.fn.isdirectory(dir) == 1 then
+        require("fff").find_files({ cwd = dir })
+      end
+    end,
+  })
+end
+
+--- Run a command, returning trimmed stdout lines on success (nil on failure).
+---@param cmd string[]
+---@param cwd? string
+---@return string[]|nil
+local function run_lines(cmd, cwd)
+  local ok, res = pcall(vim.system, cmd, { cwd = cwd, text = true })
+  if not ok or not res then
+    return nil
+  end
+  res = res:wait()
+  if res.code ~= 0 then
+    return nil
+  end
+  return vim.split(res.stdout or "", "\n", { trimempty = true })
+end
+
+--- Walk up from `dir` looking for a `repo` workspace root (a `.repo` directory).
+---@param dir string
+---@return string|nil
+local function workspace_root(dir)
+  local cur = dir
+  while cur and cur ~= "" do
+    if vim.fn.isdirectory(cur .. "/.repo") == 1 then
+      return cur
+    end
+    local parent = vim.fs.dirname(cur)
+    if not parent or parent == cur then
+      break
+    end
+    cur = parent
+  end
+  return nil
+end
+
+--- Tracked files of every project in a `repo` workspace (mirrors
+--- `repo_files.fish` / `repo_list.sh`).
+---@param root string workspace root (contains `.repo`)
+---@return string[] absolute file paths
+local function workspace_files(root)
+  local files = {}
+  local projects = run_lines({ "repo", "list" }, root)
+  if not projects then
+    return files
+  end
+  for _, line in ipairs(projects) do
+    local proj = line:match("^(%S+)")
+    if proj then
+      local dir = vim.startswith(proj, "/") and proj or (root .. "/" .. proj)
+      if vim.fn.isdirectory(dir) == 1 then
+        local tracked = run_lines({ "git", "-C", dir, "ls-files" })
+        for _, rel in ipairs(tracked or {}) do
+          files[#files + 1] = dir .. "/" .. rel
+        end
+      end
+    end
+  end
+  return files
+end
+
+--- Tracked files of the git repository containing `dir`.
+---@param root string git root
+---@return string[] absolute file paths
+local function git_files(root)
+  local files = {}
+  for _, rel in ipairs(run_lines({ "git", "-C", root, "ls-files" }) or {}) do
+    files[#files + 1] = root .. "/" .. rel
+  end
+  return files
+end
+
+--- All files of the `repo` workspace (or plain git repository) that contains the
+--- current buffer. Selecting a file opens it like any other fff picker result.
+function M.repo_files()
+  local dir = M.search_dir()
+  local root = workspace_root(dir)
+  local files
+  local base
+  if root then
+    files = workspace_files(root)
+    base = root
+  else
+    files = git_files(dir)
+    base = dir
+  end
+
+  if #files == 0 then
+    vim.notify("No files found for the current repo", vim.log.levels.INFO)
+    return
+  end
+
+  local prefix = base == "/" and "/" or (base .. "/")
+  local items = {}
+  for _, path in ipairs(files) do
+    local rel = vim.startswith(path, prefix) and path:sub(#prefix + 1) or path
+    items[#items + 1] = {
+      filename = path,
+      lnum = 1,
+      col = 1,
+      text = rel,
+    }
+  end
+
+  local title = root and ("Repo Files: " .. vim.fn.fnamemodify(root, ":t")) or ("Git Files: " .. vim.fn.fnamemodify(base, ":t"))
+  M.open(title, items)
+end
+
 --- Build `live_grep` options that search the current buffer's file.
---- fff only greps files under its indexed root (`base_path`, normally the cwd)
---- and its filename constraint matches paths relative to that root, so a path
---- relative to the cwd (`%:.`) resolves to nothing when the buffer's file lives
---- elsewhere. In that case re-root the picker at the file's directory and
---- constrain by basename instead.
+--- The picker is re-rooted at the buffer's git root (`M.search_dir()`), so the
+--- filename constraint is the buffer's path relative to that root. Only when the
+--- buffer file lives outside the root (e.g. an unsaved/symlinked path) do we
+--- fall back to the file's own directory plus its basename.
 ---@param extra? string extra query appended after the filename constraint
----@return { cwd?: string, query?: string }
+---@return { cwd: string, query: string }
 function M.current_file_grep(extra)
+  local dir = M.search_dir()
+  local opts = { cwd = dir }
   local file = vim.fn.expand("%:p")
   if file == "" then
-    return { query = extra }
+    opts.query = extra or ""
+    return opts
   end
-  local abs = vim.uv.fs_realpath(vim.fs.normalize(file)) or vim.fs.normalize(file)
-  -- The picker always indexes `cwd` unless we pass `cwd`, so that is the root the
-  -- query's filename constraint has to be relative to.
-  local base = vim.fs.normalize(vim.fn.getcwd())
-  local real_base = vim.uv.fs_realpath(base) or base
-  local prefix = real_base == "/" and "/" or (real_base .. "/")
-  local opts = {}
+  local abs = realpath(vim.fs.normalize(file))
+  local base = realpath(dir)
+  local prefix = base == "/" and "/" or (base .. "/")
   local name
   if vim.startswith(abs, prefix) then
     name = abs:sub(#prefix + 1)
