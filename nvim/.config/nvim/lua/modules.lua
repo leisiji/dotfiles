@@ -71,6 +71,12 @@ local m = {
         end,
       },
       {
+        "<C-r>",
+        function()
+          require("utils.fff_source").symbols()
+        end,
+      },
+      {
         "<leader>b",
         function()
           require("utils.fff_source").buffers()
@@ -582,7 +588,6 @@ local m = {
     },
     cmd = "Namu",
     keys = {
-      { "<C-r>", "<cmd>Namu symbols<CR>" },
       { "<M-c>", "<cmd>Namu call in<CR>" },
       { "<leader>ws", "<cmd>Namu workspace<CR>" },
     },

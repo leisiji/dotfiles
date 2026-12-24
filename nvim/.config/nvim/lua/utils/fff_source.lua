@@ -30,6 +30,102 @@ local function realpath(path)
   return vim.uv.fs_realpath(path) or path
 end
 
+--- Merge adjacent 1-based byte positions into `{ start0, end_excl }` ranges.
+---@param positions number[]
+---@return table[]
+local function merge_ranges(positions)
+  local ranges = {}
+  local start, prev = positions[1], positions[1]
+  for i = 2, #positions do
+    local p = positions[i]
+    if p == prev + 1 then
+      prev = p
+    else
+      ranges[#ranges + 1] = { start - 1, prev }
+      start, prev = p, p
+    end
+  end
+  if start then
+    ranges[#ranges + 1] = { start - 1, prev }
+  end
+  return ranges
+end
+
+--- Bonus for matching at the start of the text, after a non-word char, or at a
+--- camelCase hump (uses the original-case text).
+---@param orig string
+---@param p number 1-based byte index
+---@return number
+local function boundary_bonus(orig, p)
+  if p <= 1 then
+    return 10
+  end
+  local prev = orig:sub(p - 1, p - 1)
+  local cur = orig:sub(p, p)
+  if not prev:match("%w") then
+    return 10
+  end
+  if prev:match("%l") and cur:match("%u") then
+    return 10
+  end
+  return 0
+end
+
+--- Subsequence (fuzzy) match with fzf-like scoring.
+---@param q string query, case-folded per mode
+---@param text string text, case-folded per mode
+---@param orig string text in original case (for camelCase boundary bonus)
+---@return number|nil score, number[]|nil positions 1-based byte indexes
+local function fuzzy_score(q, text, orig)
+  local m, n = #q, #text
+  if m == 0 then
+    return 0, {}
+  end
+  if m > n then
+    return nil
+  end
+  local qbytes = { q:byte(1, m) }
+  local first = q:sub(1, 1)
+  local best_score, best_pos
+  local start = text:find(first, 1, true)
+  local tries = 0
+  -- Try up to 32 candidate start positions (occurrences of the first char).
+  while start and tries < 32 do
+    tries = tries + 1
+    local pos = { start }
+    local qi = 2
+    local i = start + 1
+    while qi <= m and i <= n do
+      if text:byte(i) == qbytes[qi] then
+        pos[#pos + 1] = i
+        qi = qi + 1
+      end
+      i = i + 1
+    end
+    if qi > m then
+      local score = 0
+      for k, p in ipairs(pos) do
+        score = score + 16
+        if k > 1 then
+          local gap = p - pos[k - 1] - 1
+          if gap == 0 then
+            score = score + 8
+          else
+            score = score - gap
+          end
+        end
+        score = score + boundary_bonus(orig, p)
+      end
+      score = score - start -- prefer earlier matches on ties
+      if not best_score or score > best_score then
+        best_score, best_pos = score, pos
+      end
+    end
+    start = text:find(first, start + 1, true)
+  end
+  return best_score, best_pos
+end
+
 --- Directory every fff picker should search: the git root that contains the
 --- current buffer, falling back to the buffer's own directory, then to the
 --- process cwd (git root of cwd if there is one).
@@ -82,46 +178,123 @@ function M.open(title, items, opts)
   end
 
   local original = fuzzy.live_grep
-  fuzzy.live_grep = function(query, file_offset, page_size)
+  -- Mirrors the Rust `fuzzy.live_grep` argument list:
+  -- (query, file_offset, page_size, max_file_size, max_matches_per_file,
+  --  smart_case, grep_mode, time_budget_ms, trim_whitespace, enforce_time_budget,
+  --  casing, classify_definitions)
+  fuzzy.live_grep = function(query, file_offset, page_size, _, _, smart_case, grep_mode, _, _, _, casing)
     local q = vim.trim(query or "")
-    local case_sensitive = q:find("%u") ~= nil
+    local mode = grep_mode or "plain"
+
+    local case_sensitive
+    if casing == "sensitive" then
+      case_sensitive = true
+    elseif casing == "insensitive" then
+      case_sensitive = false
+    elseif smart_case == false then
+      case_sensitive = false
+    else
+      case_sensitive = q:find("%u") ~= nil
+    end
     local needle = case_sensitive and q or q:lower()
-    local out = {}
-    for _, item in ipairs(source) do
-      local haystack = case_sensitive and item.line_content or item.line_content:lower()
-      local match_ranges
-      local keep = q == ""
-      if not keep then
-        local s, e = haystack:find(needle, 1, true)
-        if s then
-          keep = true
-          match_ranges = { { s - 1, e } }
+
+    local regex_fallback_error
+    local re
+    local effective_mode = mode
+    if mode == "regex" and q ~= "" then
+      -- fff's regex mode is a Rust/PCRE-flavoured regex, so prefer Vim's
+      -- "very magic" mode (\v), where ( ) | + ? { } behave like PCRE.
+      local ok, compiled = pcall(vim.regex, "\\v" .. q)
+      if not ok then
+        ok, compiled = pcall(vim.regex, q)
+      end
+      if ok then
+        re = compiled
+      else
+        effective_mode = "plain"
+        regex_fallback_error = tostring(compiled)
+      end
+    end
+    if effective_mode == "definition_only" then
+      effective_mode = "plain"
+    end
+
+    local matched = {}
+    for idx, item in ipairs(source) do
+      local score, ranges
+      if q == "" then
+        score = 0
+      elseif effective_mode == "regex" then
+        local s, e = re:match_str(item.line_content)
+        if s == nil then
+          s, e = re:match_str(item.relative_path)
+        else
+          ranges = { { s, e } }
+        end
+        if s ~= nil then
+          score = #q
+        end
+      elseif effective_mode == "fuzzy" then
+        local text = case_sensitive and item.line_content or item.line_content:lower()
+        local positions
+        score, positions = fuzzy_score(needle, text, item.line_content)
+        if positions then
+          ranges = merge_ranges(positions)
         else
           local path = case_sensitive and item.relative_path or item.relative_path:lower()
-          keep = path:find(needle, 1, true) ~= nil
+          local pscore, ppos = fuzzy_score(needle, path, item.relative_path)
+          if ppos then
+            -- path hit: keep it, but rank below content hits (and don't
+            -- highlight positions that belong to the path, not the line)
+            score = pscore - 5
+          end
+        end
+      else -- plain
+        local text = case_sensitive and item.line_content or item.line_content:lower()
+        local s, e = text:find(needle, 1, true)
+        if s then
+          score = 1
+          ranges = { { s - 1, e } }
+        else
+          local path = case_sensitive and item.relative_path or item.relative_path:lower()
+          if path:find(needle, 1, true) then
+            score = 0
+          end
         end
       end
-      if keep then
-        item.match_ranges = match_ranges
-        out[#out + 1] = item
+
+      if score ~= nil then
+        item.match_ranges = ranges
+        matched[#matched + 1] = { item = item, score = score, idx = idx }
       end
     end
+
+    if q ~= "" and effective_mode == "fuzzy" then
+      table.sort(matched, function(a, b)
+        if a.score == b.score then
+          return a.idx < b.idx
+        end
+        return a.score > b.score
+      end)
+    end
+
     local offset = file_offset or 0
-    local limit = page_size and page_size > 0 and page_size or #out
+    local limit = page_size and page_size > 0 and page_size or #matched
     local page = {}
-    for i = offset + 1, math.min(offset + limit, #out) do
-      page[#page + 1] = out[i]
+    for i = offset + 1, math.min(offset + limit, #matched) do
+      page[#page + 1] = matched[i].item
     end
     local next_offset = offset + #page
-    if next_offset >= #out then
+    if next_offset >= #matched then
       next_offset = 0
     end
     return {
       items = page,
-      total_matched = #out,
+      total_matched = #matched,
       total_files_searched = #source,
       total_files = #source,
       next_file_offset = next_offset,
+      regex_fallback_error = regex_fallback_error,
     }
   end
 
@@ -175,6 +348,72 @@ function M.lsp_references()
           return a.filename < b.filename
         end)
         M.open("LSP References", all)
+      end
+    end, bufnr)
+  end
+end
+
+--- Flatten LSP `documentSymbol` results (either hierarchical DocumentSymbol[]
+--- or flat SymbolInformation[]) into fff items, keeping document order.
+---@param symbols table[]|nil
+---@param out table[]
+---@param default_file string file used when a symbol carries no location
+---@param parent? string qualified name prefix for nested symbols
+local function flatten_symbols(symbols, out, default_file, parent)
+  for _, sym in ipairs(symbols or {}) do
+    local name = sym.name
+    local range = sym.selectionRange or sym.range or (sym.location and sym.location.range)
+    local uri = sym.location and sym.location.uri
+    local file = uri and vim.uri_to_fname(uri) or default_file
+    local full = parent and (parent .. "." .. name) or name
+    if name and range and file and file ~= "" then
+      out[#out + 1] = {
+        filename = file,
+        lnum = range.start.line + 1,
+        col = range.start.character + 1,
+        text = full,
+      }
+    end
+    if sym.children then
+      flatten_symbols(sym.children, out, file, full)
+    end
+  end
+end
+
+--- Show the current buffer's document symbols (LSP `textDocument/documentSymbol`)
+--- in the fff picker (replacement for `:Namu symbols`).
+function M.symbols()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local clients = vim.lsp.get_clients({ bufnr = bufnr, method = "textDocument/documentSymbol" })
+  if #clients == 0 then
+    vim.notify("No LSP client with documentSymbol support", vim.log.levels.WARN)
+    return
+  end
+
+  local pending = #clients
+  local items = {}
+  local file = vim.api.nvim_buf_get_name(bufnr)
+  local params = { textDocument = vim.lsp.util.make_text_document_params(bufnr) }
+  for _, client in ipairs(clients) do
+    client:request("textDocument/documentSymbol", params, function(err, result)
+      if err then
+        vim.notify("LSP documentSymbol error: " .. tostring(err.message or err), vim.log.levels.WARN)
+      elseif result then
+        flatten_symbols(result, items, file)
+      end
+      pending = pending - 1
+      if pending == 0 then
+        if #items == 0 then
+          vim.notify("No symbols found", vim.log.levels.INFO)
+          return
+        end
+        table.sort(items, function(a, b)
+          if a.lnum == b.lnum then
+            return a.col < b.col
+          end
+          return a.lnum < b.lnum
+        end)
+        M.open("Symbols", items)
       end
     end, bufnr)
   end
@@ -435,7 +674,8 @@ function M.repo_files()
     }
   end
 
-  local title = root and ("Repo Files: " .. vim.fn.fnamemodify(root, ":t")) or ("Git Files: " .. vim.fn.fnamemodify(base, ":t"))
+  local title = root and ("Repo Files: " .. vim.fn.fnamemodify(root, ":t"))
+    or ("Git Files: " .. vim.fn.fnamemodify(base, ":t"))
   M.open(title, items)
 end
 
