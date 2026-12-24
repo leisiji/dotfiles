@@ -9,7 +9,7 @@
     ]
   },
   "workspace": {
-    "library": ["$VIMRUNTIME", "$HOME/.local/share/nvim/lazy"],
+    "library": ["$VIMRUNTIME"],
     "ignoreGlobs": ["**/*_spec.lua"]
   }
 }

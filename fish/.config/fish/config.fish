@@ -15,6 +15,10 @@ set -gx FLUTTER_STORAGE_BASE_URL https://mirrors.tuna.tsinghua.edu.cn/flutter
 set -gx RUSTUP_DIST_SERVER https://mirrors.ustc.edu.cn/rust-static
 set -gx fish_prompt_pwd_dir_length 0
 # set -gx FORGIT_DIFF_PAGER "$HOME/.config/nvim/nvim-diff-pager"
+# forgit runs fzf preview pagers with a pipe as stdout, so delta cannot detect the
+# terminal width and falls back to 80 columns. Use the preview pane width fzf exports.
+# NOTE: single quotes on purpose, $FZF_PREVIEW_COLUMNS must expand inside the preview shell.
+set -gx FORGIT_PREVIEW_PAGER 'DELTA_FEATURES=$([[ ${FZF_PREVIEW_COLUMNS:-80} -gt 160 ]] && echo "+side-by-side" || echo "+") delta --width=$FZF_PREVIEW_COLUMNS --paging=never'
 
 # ========== Aliases ==========
 alias ni nvim

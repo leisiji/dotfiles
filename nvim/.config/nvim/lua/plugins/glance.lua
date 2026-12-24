@@ -39,4 +39,20 @@ function M.config()
   })
 end
 
+function M.open_preview()
+  local glance = require("glance")
+  glance.open("definitions", {
+    hooks = {
+      before_open = function(_, open_fn, _, _)
+        open_fn()
+        -- Trigger CursorMoved on the list buffer so Preview:update()
+        -- positions the cursor at the definition instead of file top
+        local list_buf = vim.api.nvim_get_current_buf()
+        vim.api.nvim_exec_autocmds("CursorMoved", { buffer = list_buf })
+        glance.actions.enter_win("preview")()
+      end,
+    },
+  })
+end
+
 return M

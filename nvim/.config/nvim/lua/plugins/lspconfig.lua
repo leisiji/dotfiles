@@ -15,6 +15,19 @@ function M.lsp_config()
     "dartls",
     "fish_lsp",
   }
+  -- emmylua_ls treats every workspace.library entry as a source root that directly
+  -- contains `lua/`. Pointing it at `lazy/` only resolves top-level modules, so
+  -- each plugin directory must be listed separately.
+  vim.lsp.config("emmylua_ls", {
+    settings = {
+      emmylua = {
+        workspace = {
+          library = vim.fn.glob(vim.fn.stdpath("data") .. "/lazy/*", false, true),
+        },
+      },
+    },
+  })
+
   vim.lsp.enable(servers)
 
   vim.lsp.config("clangd", {

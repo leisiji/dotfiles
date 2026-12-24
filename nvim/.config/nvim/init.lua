@@ -36,6 +36,32 @@ local function show_documents()
   end
 end
 
+-- Jump to the definition under the cursor, but open it with `open` instead of
+-- reusing the current window. `open` runs only when a single location is found;
+-- multiple candidates fall back to the quickfix list.
+local function definition_in(open)
+  return function()
+    local from = vim.fn.getpos(".")
+    local tagname = vim.fn.expand("<cword>")
+    local win = vim.fn.bufwinid(vim.api.nvim_get_current_buf())
+    vim.lsp.buf.definition({
+      on_list = function(what)
+        if #what.items == 0 then
+          return
+        end
+        vim.fn.setqflist({}, " ", what)
+        if #what.items == 1 then
+          vim.fn.settagstack(win, { items = { { tagname = tagname, from = from } } }, "t")
+          open()
+          vim.cmd("cfirst")
+        else
+          vim.cmd("botright copen")
+        end
+      end,
+    })
+  end
+end
+
 local function init_nvim_keys()
   local nn_maps = {
     { "<M-a>", "<C-w>w" },
@@ -122,10 +148,24 @@ local function init_nvim_keys()
       end,
     },
     {
-      "<leader>u",
+      "<M-j>",
       function()
-        require("dropbar.api").pick()
+        vim.lsp.buf.definition()
       end,
+    },
+    -- definition in a vertical split instead of jumping in the current window
+    {
+      "<M-v>",
+      definition_in(function()
+        vim.cmd("vsplit")
+      end),
+    },
+    -- definition in a new tab
+    {
+      "<M-t>",
+      definition_in(function()
+        vim.cmd("tabnew")
+      end),
     },
   }
 

@@ -13,36 +13,80 @@ local m = {
   },
 
   {
-    "leisiji/fzf_utils",
-    cmd = "FzfCommand",
-    dependencies = { "vijaymarupudi/nvim-fzf" },
+    "dmtrKovalenko/fff",
+    build = function()
+      -- downloads a prebuilt binary or falls back to cargo build
+      require("fff.download").download_or_build_binary()
+    end,
+    opts = {
+      debug = {
+        enabled = false,
+        show_scores = false,
+      },
+      grep = {
+        enable_filename_constraint = true,
+        -- first mode is the default one; keeps fuzzy as the initial search mode
+        modes = { "fuzzy", "plain", "regex", "definition_only" },
+      },
+      keymaps = {
+        move_up = { "<C-k>", "<S-Tab>" },
+        move_down = { "<C-j>", "<Tab>" },
+        toggle_select = "<M-w>",
+        cycle_grep_modes = "<M-c>",
+        select_tab = "<CR>",
+        select = "<C-o>",
+        preview_scroll_up = "<M-k>",
+        preview_scroll_down = "<M-j>",
+      },
+      layout = {
+        prompt_position = "top",
+      },
+    },
+    lazy = false,
     keys = {
-      { "<C-p>", "<cmd>FzfCommand --files<CR>" },
-      { "<C-f>", "<cmd>FzfCommand --lines<CR>" },
-      { "<leader>b", "<cmd>FzfCommand --buffers<CR>" },
-      { "<leader><leader>h", "<cmd>FzfCommand --vim help<CR>" },
-      { "<leader>ft", "<cmd>FzfCommand --vim filetypes<CR>" },
       {
-        "<M-f>",
+        "<C-f>",
         function()
-          vim.cmd("FzfCommand --rg --all-buffers " .. vim.fn.expand("<cword>"))
+          require("fff").live_grep(require("utils.fff_source").current_file_grep())
+        end,
+      },
+      {
+        "<C-p>",
+        function()
+          require("fff").find_files()
         end,
       },
       {
         "<leader>ff",
         function()
-          vim.cmd("FzfCommand --rg " .. vim.fn.expand("<cword>") .. " " .. vim.fn.expand("%"))
+          local word = vim.fn.expand("<cword>")
+          require("fff").live_grep(require("utils.fff_source").current_file_grep(word))
+        end,
+        mode = { "n" },
+      },
+      {
+        "<leader><leader>r",
+        function()
+          require("utils.fff_source").lsp_references()
         end,
       },
-      { "<leader>m", "<cmd>FzfCommand --mru<CR>" },
-      { "<leader><leader>z", "<cmd>FzfCommand --zoxide<CR>" },
-      { "<M-j>", "<cmd>FzfCommand --lsp jump_def edit<CR>" },
-      { "<M-v>", "<cmd>FzfCommand --lsp jump_def vsplit<CR>" },
-      { "<leader><leader>r", "<cmd>FzfCommand --lsp ref<CR>" },
       {
-        "<leader>fa",
+        "<leader>b",
         function()
-          vim.fn.feedkeys(":MyGrugFar " .. vim.fn.expand("<cword>"), "n")
+          require("utils.fff_source").buffers()
+        end,
+      },
+      -- vim help tags as a custom fff source (replacement for FzfCommand --vim help)
+      {
+        "<leader><leader>h",
+        function()
+          require("utils.fff_source").help()
+        end,
+      },
+      {
+        "<leader>fg",
+        function()
+          require("fff").live_grep()
         end,
       },
     },
@@ -256,30 +300,6 @@ local m = {
     opts = {},
   },
 
-  -- {
-  --   "echasnovski/mini.files",
-  --   lazy = true,
-  --   config = function()
-  --     require("plugins.mini").config()
-  --   end,
-  --   keys = {
-  --     {
-  --       "<leader>tj",
-  --       function()
-  --         MiniFiles.open(vim.api.nvim_buf_get_name(0))
-  --       end,
-  --       mode = "n",
-  --     },
-  --     {
-  --       "<leader>tr",
-  --       function()
-  --         MiniFiles.open()
-  --       end,
-  --       mode = "n",
-  --     },
-  --   },
-  -- },
-
   -- <C-g>: open grug-far
   {
     "mikavilpas/yazi.nvim",
@@ -290,31 +310,16 @@ local m = {
         "<leader>tj",
         mode = { "n", "v" },
         "<cmd>Yazi<cr>",
-        desc = "Open yazi at the current file",
       },
       {
         "<leader>tr",
         "<cmd>Yazi cwd<cr>",
-        desc = "Open the file manager in nvim's working directory",
       },
       {
-        "<M-t>",
+        "<C-t>",
         mode = { "n" },
         function()
-          local dir = vim.fn.expand("%:p:h")
-
-          local git_root =
-            vim.fn.systemlist("cd " .. vim.fn.shellescape(dir) .. " && git rev-parse --show-toplevel 2>/dev/null")[1]
-
-          local open_path = (git_root and git_root ~= "") and git_root or dir
-
-          require("yazi").yazi({
-            hooks = {
-              on_yazi_ready = function(_, _, api)
-                api:emit_to_yazi({ "plugin", "vcs-files" })
-              end,
-            },
-          }, open_path)
+          require("plugins.yazi").git_changes()
         end,
       },
     },
@@ -323,6 +328,7 @@ local m = {
       keymaps = {
         show_help = "<f1>",
         open_file_in_tab = "<cr>",
+        change_working_directory = "<c-c>",
       },
     },
     init = function()
@@ -371,6 +377,14 @@ local m = {
     config = function()
       require("plugins.dropbar").config()
     end,
+    keys = {
+      {
+        "<leader>u",
+        function()
+          require("dropbar.api").pick()
+        end,
+      },
+    },
   },
 
   {
@@ -405,6 +419,12 @@ local m = {
           require("plugins.grug-far").find_defs()
         end,
       },
+      {
+        "<leader>fa",
+        function()
+          vim.fn.feedkeys(":MyGrugFar " .. vim.fn.expand("<cword>"), "n")
+        end,
+      },
     },
     cmd = "MyGrugFar",
     config = function()
@@ -424,19 +444,7 @@ local m = {
       {
         "<leader><leader>p",
         function()
-          local glance = require("glance")
-          glance.open("definitions", {
-            hooks = {
-              before_open = function(results, open_fn, jump_fn, method)
-                open_fn()
-                -- Trigger CursorMoved on the list buffer so Preview:update()
-                -- positions the cursor at the definition instead of file top
-                local list_buf = vim.api.nvim_get_current_buf()
-                vim.api.nvim_exec_autocmds("CursorMoved", { buffer = list_buf })
-                glance.actions.enter_win("preview")()
-              end,
-            },
-          })
+          require("plugins.glance").open_preview()
         end,
       },
     },
@@ -503,7 +511,11 @@ local m = {
   {
     "esmuellert/codediff.nvim",
     cmd = "CodeDiff",
-    build = "cmake -B build && cmake --build build",
+    -- nvim here links against its own bundled glibc (2.40) whose library search
+    -- path does not include /usr/lib/x86_64-linux-gnu, so a libvscode_diff.so
+    -- built with OpenMP fails with "libgomp.so.1: cannot open shared object file".
+    -- Build without OpenMP to avoid the libgomp dependency.
+    build = "cmake -B build -S . -DENABLE_OPENMP=OFF && cmake --build build",
     opts = {
       explorer = {
         untracked = "no",
