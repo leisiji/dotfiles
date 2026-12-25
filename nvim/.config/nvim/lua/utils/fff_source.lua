@@ -89,8 +89,8 @@ local function fuzzy_score(q, text, orig)
   local best_score, best_pos
   local start = text:find(first, 1, true)
   local tries = 0
-  -- Try up to 32 candidate start positions (occurrences of the first char).
-  while start and tries < 32 do
+  -- Try up to 8 candidate start positions (occurrences of the first char).
+  while start and tries < 8 do
     tries = tries + 1
     local pos = { start }
     local qi = 2
@@ -156,23 +156,30 @@ end
 --- (smart-case substring over the line content, falling back to the path).
 ---@param title string
 ---@param items table[] grep-shaped items, `relative_path` may be absolute
----@param opts? table extra options forwarded to `fff.live_grep` (e.g. `on_submit`)
+---@param opts? table extra options forwarded to `fff.live_grep` (e.g. `on_submit`);
+---   `group_by_file = true` keeps fuzzy results grouped per file (used by workspace symbols)
 function M.open(title, items, opts)
   local fuzzy = require("fff.fuzzy")
   local base = M.search_dir()
+  local group_by_file = opts and opts.group_by_file
 
   -- Normalise incoming items once, keeping any extra fields (e.g. `_bufnr`).
   local source = {}
   for _, it in ipairs(items) do
     local abs = vim.fs.normalize(realpath(it.filename or it.relative_path or ""))
     if abs ~= "" then
+      local rel = to_relative(abs, base)
+      local line_content = it.text or it.line_content or ""
       source[#source + 1] = vim.tbl_extend("force", it, {
-        relative_path = to_relative(abs, base),
+        relative_path = rel,
         name = vim.fs.basename(abs),
         line_number = it.lnum or it.line_number or 1,
         col = math.max(0, (it.col or 1) - 1), -- fff expects 0-based byte col
-        line_content = it.text or it.line_content or "",
+        line_content = line_content,
         is_definition = it.is_definition or false,
+        -- cached lowercase forms for the per-keystroke matcher
+        _lc_lower = line_content:lower(),
+        _rp_lower = rel:lower(),
       })
     end
   end
@@ -235,13 +242,13 @@ function M.open(title, items, opts)
           score = #q
         end
       elseif effective_mode == "fuzzy" then
-        local text = case_sensitive and item.line_content or item.line_content:lower()
+        local text = case_sensitive and item.line_content or item._lc_lower
         local positions
         score, positions = fuzzy_score(needle, text, item.line_content)
         if positions then
           ranges = merge_ranges(positions)
         else
-          local path = case_sensitive and item.relative_path or item.relative_path:lower()
+          local path = case_sensitive and item.relative_path or item._rp_lower
           local pscore, ppos = fuzzy_score(needle, path, item.relative_path)
           if ppos then
             -- path hit: keep it, but rank below content hits (and don't
@@ -250,13 +257,13 @@ function M.open(title, items, opts)
           end
         end
       else -- plain
-        local text = case_sensitive and item.line_content or item.line_content:lower()
+        local text = case_sensitive and item.line_content or item._lc_lower
         local s, e = text:find(needle, 1, true)
         if s then
           score = 1
           ranges = { { s - 1, e } }
         else
-          local path = case_sensitive and item.relative_path or item.relative_path:lower()
+          local path = case_sensitive and item.relative_path or item._rp_lower
           if path:find(needle, 1, true) then
             score = 0
           end
@@ -270,12 +277,34 @@ function M.open(title, items, opts)
     end
 
     if q ~= "" and effective_mode == "fuzzy" then
-      table.sort(matched, function(a, b)
-        if a.score == b.score then
-          return a.idx < b.idx
+      if group_by_file then
+        -- Keep same-file items adjacent (the grep renderer draws one header
+        -- per file group): order files by their best match, items in doc order.
+        local best = {}
+        for _, m in ipairs(matched) do
+          local p = m.item.relative_path
+          if not best[p] or m.score > best[p] then
+            best[p] = m.score
+          end
         end
-        return a.score > b.score
-      end)
+        table.sort(matched, function(a, b)
+          local pa, pb = a.item.relative_path, b.item.relative_path
+          if pa ~= pb then
+            if best[pa] ~= best[pb] then
+              return best[pa] > best[pb]
+            end
+            return pa < pb
+          end
+          return a.idx < b.idx
+        end)
+      else
+        table.sort(matched, function(a, b)
+          if a.score == b.score then
+            return a.idx < b.idx
+          end
+          return a.score > b.score
+        end)
+      end
     end
 
     local offset = file_offset or 0
@@ -299,14 +328,54 @@ function M.open(title, items, opts)
   end
 
   local group = vim.api.nvim_create_augroup("FFFUserSource", { clear = true })
+
+  -- fff's grep renderer has no icon support, so colour the symbol icons
+  -- (namu.nvim style: item carries `_icon` + `_icon_hl`) by extending its
+  -- highlight pass for the lifetime of this picker.
+  local grep_renderer
+  local original_apply
+  local ok_gr, gr_mod = pcall(require, "fff.picker_ui.grep_renderer")
+  if ok_gr and gr_mod and type(gr_mod.apply_highlights) == "function" then
+    grep_renderer = gr_mod
+    original_apply = grep_renderer.apply_highlights
+    grep_renderer.apply_highlights = function(item, ctx, item_idx, buf, ns_id, line_idx, line_content)
+      original_apply(item, ctx, item_idx, buf, ns_id, line_idx, line_content)
+      if not item._icon_hl then
+        return
+      end
+      local fmt = (ctx and ctx.config and ctx.config.grep and ctx.config.grep.location_format) or ":%d:%d"
+      local ok_loc, loc = pcall(string.format, fmt, item.line_number or 0, (item.col or 0) + 1)
+      if not ok_loc then
+        loc = string.format(":%d:%d", item.line_number or 0, (item.col or 0) + 1)
+      end
+      -- Same layout as grep_renderer's own highlight math: 1 space indent +
+      -- location + 2 spaces separator, then the (icon-prefixed) content.
+      local content_start = 1 + #loc + 2
+      local end_col = content_start + #(item._icon or "")
+      if end_col > content_start and line_content and end_col <= #line_content then
+        pcall(vim.api.nvim_buf_set_extmark, buf, ns_id, line_idx - 1, content_start, {
+          end_col = end_col,
+          hl_group = item._icon_hl,
+          priority = 190,
+        })
+      end
+    end
+  end
+
   local function restore()
     fuzzy.live_grep = original
+    if grep_renderer and original_apply then
+      grep_renderer.apply_highlights = original_apply
+    end
   end
   vim.api.nvim_create_autocmd("User", { group = group, pattern = "FFFClose", once = true, callback = restore })
 
   -- A blank query is short-circuited by fff before reaching live_grep, so
   -- pre-fill a single space to render the full list immediately.
-  local open_opts = vim.tbl_extend("force", opts or {}, { title = title, query = " ", cwd = base })
+  local forward = vim.tbl_extend("force", opts or {}, {})
+  forward.group_by_file = nil
+  local initial_query = (forward.query and forward.query ~= "") and forward.query or " "
+  local open_opts = vim.tbl_extend("force", forward, { title = title, query = initial_query, cwd = base })
   local ok, err = pcall(require("fff").live_grep, open_opts)
   if not ok then
     restore()
@@ -353,6 +422,78 @@ function M.lsp_references()
   end
 end
 
+--- LSP SymbolKind name -> Nerd Font glyph (mirrors namu.nvim `kindIcons`).
+local SYMBOL_ICONS = {
+  File = "󰈙",
+  Module = "󰏗",
+  Namespace = "󰌗",
+  Package = "󰏖",
+  Class = "󰌗",
+  Method = "󰆧",
+  Property = "󰜢",
+  Field = "󰜢",
+  Constructor = "󰆧",
+  Enum = "󰒻",
+  Interface = "󰕘",
+  Function = "󰊕",
+  Variable = "",
+  Constant = "",
+  String = "󰀬",
+  Number = "󰎠",
+  Boolean = "󰨙",
+  Array = "󰅪",
+  Object = "󰅩",
+  Key = "󰌋",
+  Null = "󰟢",
+  EnumMember = "󰒻",
+  Struct = "󰌗",
+  Event = "󰉁",
+  Operator = "󰆕",
+  TypeParameter = "󰊄",
+}
+local DEFAULT_SYMBOL_ICON = "󱠦"
+
+--- LSP SymbolKind name -> highlight group. Mirrors namu.nvim's kind highlights
+--- (`NamuSymbol*`), which link to these @-groups; using them directly keeps
+--- working even before namu itself has been loaded.
+local SYMBOL_HLS = {
+  File = "@namespace",
+  Module = "@lsp.type.module",
+  Namespace = "@lsp.type.namespace",
+  Package = "@lsp.type.namespace",
+  Class = "@lsp.type.class",
+  Method = "@function.method",
+  Property = "@lsp.type.property",
+  Field = "@lsp.type.property",
+  Constructor = "@function.method",
+  Enum = "@lsp.type.enum",
+  EnumMember = "@lsp.type.enumMember",
+  Interface = "@lsp.type.interface",
+  Function = "@function",
+  Variable = "@lsp.type.variable",
+  Constant = "@lsp.type.constant",
+  String = "@string",
+  Number = "@number",
+  Boolean = "@boolean",
+  Array = "@lsp.type.struct",
+  Object = "@lsp.type.struct",
+  Key = "@lsp.type.variable",
+  Null = "@constant",
+  Struct = "@lsp.type.class",
+  Event = "@constant",
+  Operator = "@operator",
+  TypeParameter = "@lsp.type.typeParameter",
+}
+local DEFAULT_SYMBOL_HL = "Identifier"
+
+--- Icon glyph + highlight group for an LSP SymbolKind number.
+---@param kind number|nil
+---@return string icon, string hl
+local function symbol_kind_icon_hl(kind)
+  local kind_name = vim.lsp.protocol.SymbolKind[kind or 12] or "Unknown"
+  return SYMBOL_ICONS[kind_name] or DEFAULT_SYMBOL_ICON, SYMBOL_HLS[kind_name] or DEFAULT_SYMBOL_HL
+end
+
 --- Flatten LSP `documentSymbol` results (either hierarchical DocumentSymbol[]
 --- or flat SymbolInformation[]) into fff items, keeping document order.
 ---@param symbols table[]|nil
@@ -360,18 +501,24 @@ end
 ---@param default_file string file used when a symbol carries no location
 ---@param parent? string qualified name prefix for nested symbols
 local function flatten_symbols(symbols, out, default_file, parent)
+  local kind_names = vim.lsp.protocol.SymbolKind
   for _, sym in ipairs(symbols or {}) do
     local name = sym.name
     local range = sym.selectionRange or sym.range or (sym.location and sym.location.range)
     local uri = sym.location and sym.location.uri
-    local file = uri and vim.uri_to_fname(uri) or default_file
+    local file = uri and vim.uri.to_fname(uri) or default_file
     local full = parent and (parent .. "." .. name) or name
     if name and range and file and file ~= "" then
+      local kind_name = kind_names[sym.kind] or "Unknown"
+      local icon = SYMBOL_ICONS[kind_name] or DEFAULT_SYMBOL_ICON
+      local icon_hl = SYMBOL_HLS[kind_name] or DEFAULT_SYMBOL_HL
       out[#out + 1] = {
         filename = file,
         lnum = range.start.line + 1,
         col = range.start.character + 1,
-        text = full,
+        text = icon .. " " .. full,
+        _icon = icon,
+        _icon_hl = icon_hl,
       }
     end
     if sym.children then
@@ -417,6 +564,187 @@ function M.symbols()
       end
     end, bufnr)
   end
+end
+
+--- Workspace symbols (LSP `workspace/symbol`, replacement for `:Namu workspace`)
+--- in the fff picker. Zoomed in with the same kind icons / colours as the buffer
+--- symbol picker; results stay grouped per file.
+function M.workspace_symbols()
+  local clients = vim.lsp.get_clients({ method = "workspace/symbol" })
+  if #clients == 0 then
+    vim.notify("No LSP client with workspace symbol support", vim.log.levels.WARN)
+    return
+  end
+
+  local pending = #clients
+  local items = {}
+  for _, client in ipairs(clients) do
+    client:request("workspace/symbol", { query = "" }, function(err, result)
+      if err then
+        vim.notify("LSP workspace/symbol error: " .. tostring(err.message or err), vim.log.levels.WARN)
+      elseif result then
+        flatten_symbols(result, items, "")
+      end
+      pending = pending - 1
+      if pending == 0 then
+        if #items == 0 then
+          vim.notify("No workspace symbols found", vim.log.levels.INFO)
+          return
+        end
+        table.sort(items, function(a, b)
+          if a.filename == b.filename then
+            if a.lnum == b.lnum then
+              return a.col < b.col
+            end
+            return a.lnum < b.lnum
+          end
+          return a.filename < b.filename
+        end)
+        M.open("Workspace Symbols", items, { group_by_file = true })
+      end
+    end)
+  end
+end
+
+--- Call hierarchy tree guides, mirroring namu.nvim (`└─`/`├─`/`┆ `).
+---@param flags boolean[] one flag per level, `true` = last in its branch
+---@return string
+local function tree_prefix(flags)
+  local parts = {}
+  for i, is_last in ipairs(flags) do
+    if i == #flags then
+      parts[#parts + 1] = is_last and "└─" or "├─"
+    else
+      parts[#parts + 1] = is_last and "  " or "┆ "
+    end
+  end
+  return table.concat(parts)
+end
+
+--- Signature used for cycle detection in the call tree.
+---@param item table CallHierarchyItem
+---@return string
+local function call_signature(item)
+  local range = item.selectionRange or item.range
+  local line, char = -1, -1
+  if range and range.start then
+    line, char = range.start.line, range.start.character
+  end
+  return string.format("%s:%d:%d:%s", item.uri or "", line, char, item.name or "")
+end
+
+--- Convert a CallHierarchyItem into a fff item.
+---@param item table CallHierarchyItem
+---@param text string display text (without the icon)
+---@return table
+local function call_item_to_fff(item, text)
+  local range = item.selectionRange or item.range
+  local file = item.uri and vim.uri.to_fname(item.uri) or ""
+  local icon, icon_hl = symbol_kind_icon_hl(item.kind)
+  return {
+    filename = file,
+    lnum = range and range.start.line + 1 or 1,
+    col = range and range.start.character + 1 or 1,
+    text = icon .. " " .. text,
+    _icon = icon,
+    _icon_hl = icon_hl,
+  }
+end
+
+--- Recursively fetch `callHierarchy/incomingCalls` and build a call tree.
+---@param client vim.lsp.Client
+---@param item table CallHierarchyItem to expand
+---@param depth number current depth (direct callers are depth 1)
+---@param max_depth number
+---@param visited table<string, boolean>
+---@param on_done fun(nodes: table[])
+local function fetch_incoming(client, item, depth, max_depth, visited, on_done)
+  if depth > max_depth then
+    on_done({})
+    return
+  end
+  client:request("callHierarchy/incomingCalls", { item = item }, function(err, result)
+    if err or type(result) ~= "table" or #result == 0 then
+      on_done({})
+      return
+    end
+    local ordered = {}
+    local pending = #result
+    local function one_done()
+      pending = pending - 1
+      if pending > 0 then
+        return
+      end
+      on_done(ordered)
+    end
+    for _, call in ipairs(result) do
+      local from = call.from
+      local sig = from and call_signature(from)
+      if not from or visited[sig] then
+        one_done()
+      else
+        local branch_visited = vim.deepcopy(visited)
+        branch_visited[sig] = true
+        local node = { item = from, children = {} }
+        ordered[#ordered + 1] = node
+        fetch_incoming(client, from, depth + 1, max_depth, branch_visited, function(children)
+          node.children = children
+          one_done()
+        end)
+      end
+    end
+  end, 0)
+end
+
+--- Flatten a call tree into fff items, prefixing nested callers with tree guides.
+---@param nodes table[]
+---@param parent_flags boolean[]
+---@param out table[]
+local function emit_call_tree(nodes, parent_flags, out)
+  for i, node in ipairs(nodes) do
+    local flags = vim.deepcopy(parent_flags)
+    flags[#flags + 1] = (i == #nodes)
+    local item = node.item
+    out[#out + 1] = call_item_to_fff(item, tree_prefix(flags) .. (item.name or "?"))
+    if node.children and #node.children > 0 then
+      emit_call_tree(node.children, flags, out)
+    end
+  end
+end
+
+--- Incoming call hierarchy for the symbol under the cursor, in the fff picker
+--- (replacement for `:Namu call in`). Recurses up to 10 levels of callers.
+function M.call_incoming()
+  local MAX_DEPTH = 10
+  local bufnr = vim.api.nvim_get_current_buf()
+  local clients = vim.lsp.get_clients({ bufnr = bufnr, method = "textDocument/prepareCallHierarchy" })
+  if #clients == 0 then
+    vim.notify("No LSP client with call hierarchy support", vim.log.levels.WARN)
+    return
+  end
+  local client = clients[1]
+  local params = vim.lsp.util.make_position_params(0, client.offset_encoding or "utf-16")
+  client:request("textDocument/prepareCallHierarchy", params, function(err, result)
+    if err then
+      vim.notify("LSP prepareCallHierarchy error: " .. tostring(err.message or err), vim.log.levels.WARN)
+      return
+    end
+    if type(result) ~= "table" or #result == 0 then
+      vim.notify("No call hierarchy item at cursor position", vim.log.levels.WARN)
+      return
+    end
+    local root_item = result[1]
+    local visited = { [call_signature(root_item)] = true }
+    fetch_incoming(client, root_item, 1, MAX_DEPTH, visited, function(nodes)
+      local items = { call_item_to_fff(root_item, root_item.name or "?") }
+      emit_call_tree(nodes, {}, items)
+      if #items == 1 then
+        vim.notify("No incoming calls found", vim.log.levels.INFO)
+        return
+      end
+      M.open("Incoming Calls", items)
+    end)
+  end, bufnr)
 end
 
 --- Switch the current window to a buffer, honouring fff's split actions.
@@ -480,6 +808,29 @@ function M.buffers()
       end
     end,
   })
+end
+
+--- `:oldfiles` (files recorded in ShaDa, most recent first) in the fff picker.
+function M.oldfiles()
+  local items = {}
+  for _, path in ipairs(vim.v.oldfiles or {}) do
+    local abs = vim.fs.normalize(realpath(path))
+    if vim.fn.filereadable(abs) == 1 then
+      items[#items + 1] = {
+        filename = abs,
+        lnum = 1,
+        col = 1,
+        text = vim.fn.fnamemodify(abs, ":~"),
+      }
+    end
+  end
+
+  if #items == 0 then
+    vim.notify("No oldfiles", vim.log.levels.INFO)
+    return
+  end
+
+  M.open("Oldfiles", items)
 end
 
 --- Vim/Neovim help tags from every `doc/tags` on the runtimepath.
@@ -706,6 +1057,64 @@ function M.current_file_grep(extra)
   end
   opts.query = name .. " " .. (extra or "")
   return opts
+end
+
+--- Whether fff's index can see `abs`: it respects .gitignore and, inside a git
+--- repo, skips hidden entries (`.*`), so e.g. linux's `.config` is never indexed.
+---@param abs string
+---@param base string
+---@return boolean
+local function indexed_by_fff(abs, base)
+  local real_base = realpath(base)
+  local in_git = vim.uv.fs_stat(real_base .. "/.git") ~= nil
+  if not in_git then
+    return true -- fff only skips hidden files when a repo is present
+  end
+  local prefix = real_base == "/" and "/" or (real_base .. "/")
+  if vim.startswith(abs, prefix) then
+    for seg in abs:sub(#prefix + 1):gmatch("[^/]+") do
+      if seg:sub(1, 1) == "." then
+        return false
+      end
+    end
+  end
+  local ok, res = pcall(vim.system, { "git", "-C", real_base, "check-ignore", "-q", "--", abs }, { text = true })
+  if ok and res and res:wait().code == 0 then
+    return false
+  end
+  return true
+end
+
+--- Grep the current buffer's file in the fff picker. Uses fff's builtin grep
+--- (filename constraint over the indexed tree) when the file is indexed, and a
+--- custom per-line source when it is not (hidden / gitignored files such as
+--- linux's `.config`, which fff never indexes).
+---@param extra? string optional extra query (e.g. the word under the cursor)
+function M.grep_current_file(extra)
+  local file = vim.fn.expand("%:p")
+  if file == "" then
+    require("fff").live_grep(M.with_dir())
+    return
+  end
+  local abs = realpath(vim.fs.normalize(file))
+  local base = M.search_dir()
+  if indexed_by_fff(abs, base) then
+    require("fff").live_grep(M.current_file_grep(extra))
+    return
+  end
+
+  local bufnr = vim.api.nvim_get_current_buf()
+  local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+  local items = {}
+  for i, line in ipairs(lines) do
+    items[#items + 1] = { filename = abs, lnum = i, col = 1, text = line }
+  end
+  if #items == 0 then
+    vim.notify("Current file is empty", vim.log.levels.INFO)
+    return
+  end
+  local title = "File: " .. vim.fs.basename(abs)
+  M.open(title, items, { query = (extra and extra ~= "") and extra or nil })
 end
 
 return M

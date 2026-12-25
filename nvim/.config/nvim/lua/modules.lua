@@ -47,7 +47,7 @@ local m = {
       {
         "<C-f>",
         function()
-          require("fff").live_grep(require("utils.fff_source").current_file_grep())
+          require("utils.fff_source").grep_current_file()
         end,
       },
       {
@@ -60,7 +60,7 @@ local m = {
         "<leader>ff",
         function()
           local word = vim.fn.expand("<cword>")
-          require("fff").live_grep(require("utils.fff_source").current_file_grep(word))
+          require("utils.fff_source").grep_current_file(word)
         end,
         mode = { "n" },
       },
@@ -74,6 +74,18 @@ local m = {
         "<C-r>",
         function()
           require("utils.fff_source").symbols()
+        end,
+      },
+      {
+        "<leader>ws",
+        function()
+          require("utils.fff_source").workspace_symbols()
+        end,
+      },
+      {
+        "<M-c>",
+        function()
+          require("utils.fff_source").call_incoming()
         end,
       },
       {
@@ -105,6 +117,12 @@ local m = {
         "<leader>fg",
         function()
           require("fff").live_grep(require("utils.fff_source").with_dir())
+        end,
+      },
+      {
+        "<leader>m",
+        function()
+          require("utils.fff_source").oldfiles()
         end,
       },
     },
@@ -210,13 +228,6 @@ local m = {
     },
   },
 
-  {
-    "OXY2DEV/markview.nvim",
-    lazy = true,
-    keys = {
-      { "<leader><leader>m", "<cmd>Markview toggle<cr>" },
-    },
-  },
   {
     "junegunn/vim-easy-align",
     cmd = "EasyAlign",
@@ -406,16 +417,6 @@ local m = {
   },
 
   {
-    "leisiji/litee-calltree.nvim",
-    lazy = true,
-    cmd = "CallTreeI",
-    dependencies = "leisiji/litee.nvim",
-    config = function()
-      require("plugins.calltree").config()
-    end,
-  },
-
-  {
     "MagicDuck/grug-far.nvim",
     lazy = true,
     keys = {
@@ -521,12 +522,6 @@ local m = {
     },
   },
   {
-    "iamcco/markdown-preview.nvim",
-    cmd = { "MarkdownPreviewToggle", "MarkdownPreview", "MarkdownPreviewStop" },
-    ft = { "markdown" },
-    build = "cd app && bun install",
-  },
-  {
     "esmuellert/codediff.nvim",
     cmd = "CodeDiff",
     -- nvim here links against its own bundled glibc (2.40) whose library search
@@ -561,35 +556,6 @@ local m = {
     keys = {
       { "<leader><leader>o", "<cmd>CodeDiff file HEAD<CR>" },
       { "<leader><leader>l", "<cmd>CodeDiff history %<CR>" },
-    },
-  },
-  {
-    "bassamsdata/namu.nvim",
-    opts = {
-      global = {
-        multiselect = {
-          enabled = false,
-          indicator = "●", -- or "✓"◉
-          keymaps = {
-            toggle = "<M-w>",
-            select_all = "<C-a>",
-            clear_all = "<C-l>",
-            untoggle = "<M-y>",
-          },
-          max_items = nil, -- No limit by default
-        },
-        movement = {
-          next = { "<C-j>", "<Tab>" },
-          previous = { "<C-k>", "<S-Tab>" },
-          close = { "<ESC>" },
-          select = { "<CR>" },
-        },
-      },
-    },
-    cmd = "Namu",
-    keys = {
-      { "<M-c>", "<cmd>Namu call in<CR>" },
-      { "<leader>ws", "<cmd>Namu workspace<CR>" },
     },
   },
   {

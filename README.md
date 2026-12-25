@@ -15,7 +15,7 @@ sudo pacman -S \
     cmake-language-server stylua clang tmux bear \
     neovim bun termusic
 cargo install tree-sitter-cli emmylua_ls emmylua_formatter \
-    emmylua_check emmylua_doc_cli
+    emmylua_check emmylua_doc_cli mddog
 # cargo install makefile-lsp
 go install github.com/owenrumney/make-ls/cmd/make-ls@latest
 
