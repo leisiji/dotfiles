@@ -830,7 +830,8 @@ function M.oldfiles()
     return
   end
 
-  M.open("Oldfiles", items)
+  -- file list only: no preview pane
+  M.open("Oldfiles", items, { preview = { enabled = false } })
 end
 
 --- Vim/Neovim help tags from every `doc/tags` on the runtimepath.
@@ -932,7 +933,7 @@ end
 ---@return { cwd: string, query: string }
 function M.current_file_grep(extra)
   local dir = M.search_dir()
-  local opts = { cwd = dir }
+  local opts = { cwd = dir, preview = { enabled = false } }
   local file = vim.fn.expand("%:p")
   if file == "" then
     opts.query = extra or ""
@@ -1007,7 +1008,10 @@ function M.grep_current_file(extra)
     return
   end
   local title = "File: " .. vim.fs.basename(abs)
-  M.open(title, items, { query = (extra and extra ~= "") and extra or nil })
+  M.open(title, items, {
+    query = (extra and extra ~= "") and extra or nil,
+    preview = { enabled = false },
+  })
 end
 
 return M
