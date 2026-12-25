@@ -108,12 +108,6 @@ local m = {
         end,
       },
       {
-        "<M-u>",
-        function()
-          require("utils.fff_source").repo_files()
-        end,
-      },
-      {
         "<leader>fg",
         function()
           require("fff").live_grep(require("utils.fff_source").with_dir())

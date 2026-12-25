@@ -135,6 +135,27 @@ local function init_nvim_keys()
         require("plugins.toggleterm").toggle()
       end,
     },
+    -- run fish `repo_files` (fzf over repo_list.sh) in a floating terminal
+    {
+      "<M-u>",
+      function()
+        if package.loaded["toggleterm.terminal"] == nil then
+          pcall(function()
+            require("lazy").load({ plugins = { "toggleterm.nvim" } })
+          end)
+        end
+        local Terminal = require("toggleterm.terminal").Terminal
+        local dir = vim.fn.expand("%:p:h")
+        local term = Terminal:new({
+          cmd = "fish -ic repo_files",
+          dir = (dir ~= "" and vim.fn.isdirectory(dir) == 1) and dir or nil,
+          direction = "float",
+          close_on_exit = true,
+          hidden = true,
+        })
+        term:toggle()
+      end,
+    },
     {
       "<M-k>",
       function()
