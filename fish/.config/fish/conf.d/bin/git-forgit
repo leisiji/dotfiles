@@ -365,11 +365,15 @@ _forgit_log_preview() {
     git show --color=always -U"$_forgit_preview_context" "${sha}" -- "$@" | _forgit_pager show
 }
 
+_forgit_open_commit() {
+    "${FORGIT_OPEN_COMMIT:-$(dirname "$FORGIT")/forgit-open-commit}" "$@"
+}
+
 _forgit_log_enter() {
     local sha
     sha=$(echo "$1" | _forgit_extract_sha)
     shift
-    "${FORGIT}" show "${sha}" "$@"
+    _forgit_open_commit "${sha}" "$@"
 }
 
 _forgit_git_log() {
@@ -387,12 +391,14 @@ _forgit_git_log() {
 # git commit viewer
 _forgit_log() {
     _forgit_inside_work_tree || return 1
-    local opts quoted_files log_format
+    local opts quoted_files log_format enter_suffix
     quoted_files=$(_forgit_quote_files "$@")
+    enter_suffix=""
+    _forgit_open_commit --inside-nvim && enter_suffix="+abort"
     opts="
         $FORGIT_FZF_DEFAULT_OPTS
         +s +m --tiebreak=index
-        --bind=\"enter:execute($FORGIT log_enter {} $quoted_files)\"
+        --bind=\"enter:execute($FORGIT log_enter {} $quoted_files)$enter_suffix\"
         --bind=\"ctrl-y:execute-silent($FORGIT yank_sha {})\"
         --preview=\"$FORGIT preview log_preview {} $quoted_files\"
         $FORGIT_LOG_FZF_OPTS
@@ -412,11 +418,13 @@ _forgit_reflog() {
         git reflog "$@"
         return $?
     }
-    local opts reflog_format
+    local opts reflog_format enter_suffix
+    enter_suffix=""
+    _forgit_open_commit --inside-nvim && enter_suffix="+abort"
     opts="
         $FORGIT_FZF_DEFAULT_OPTS
         +s +m --tiebreak=index
-        --bind=\"enter:execute($FORGIT log_enter {})\"
+        --bind=\"enter:execute($FORGIT log_enter {})$enter_suffix\"
         --bind=\"ctrl-y:execute-silent($FORGIT yank_sha {})\"
         --preview=\"$FORGIT preview log_preview {}\"
         $FORGIT_REFLOG_FZF_OPTS

@@ -524,6 +524,12 @@ local m = {
       diff = {
         compact = true,
       },
+      highlights = {
+        line_insert = "#1f5c33",
+        line_delete = "#6b232e",
+        char_insert = "#2e8548",
+        char_delete = "#9c3441",
+      },
       keymaps = {
         view = {
           quit = "<leader>q",

@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Open a commit selected in forgit's log/reflog picker.
+#
+# Inside a Neovim terminal ($NVIM points at a live server), open the commit in
+# the parent Neovim with CodeDiff. Otherwise open it with hunk.
+#
+# Usage:
+#   forgit-open-commit <sha> [path...]
+#   forgit-open-commit --inside-nvim   # exit 0 when running inside Neovim
+
+# Return the parent Neovim RPC address when running inside a Neovim terminal.
+_forgit_nvim_server() {
+    if [[ -n $NVIM ]] && command -v nvim &>/dev/null &&
+        nvim --server "$NVIM" --remote-expr 1 &>/dev/null; then
+        printf '%s' "$NVIM"
+    fi
+}
+
+# Escape a filename for use as an argument in an Ex command line.
+_forgit_vim_escape() {
+    local s=$1
+    s=${s//\\/\\\\}
+    s=${s// /\\ }
+    s=${s//$'\t'/\\$'\t'}
+    s=${s//|/\\|}
+    s=${s//\"/\\\"}
+    s=${s//%/\\%}
+    s=${s//#/\\#}
+    printf '%s' "$s"
+}
+
+# Wrap a string in a Vim single-quoted string literal.
+_forgit_vim_squote() {
+    printf "'%s'" "${1//\'/\'\'}"
+}
+
+# Open a commit in the parent Neovim using CodeDiff instead of hunk.
+_forgit_nvim_code_diff() {
+    local server=$1 sha=$2
+    shift 2
+    local left cmd f
+    if git rev-parse --verify --quiet "${sha}^" &>/dev/null; then
+        left="${sha}^"
+    else
+        # Root commit: diff against the empty tree.
+        left=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+    fi
+    cmd="CodeDiff ${left} ${sha}"
+    if (($#)); then
+        cmd+=" --"
+        for f in "$@"; do
+            cmd+=" $(_forgit_vim_escape "$f")"
+        done
+    fi
+    nvim --server "$server" --remote-expr "execute($(_forgit_vim_squote "$cmd"))" &>/dev/null
+}
+
+if [[ $1 == --inside-nvim ]]; then
+    [[ -n $(_forgit_nvim_server) ]]
+    exit
+fi
+
+sha=$1
+shift
+server=$(_forgit_nvim_server)
+if [[ -n $server ]]; then
+    _forgit_nvim_code_diff "$server" "$sha" "$@"
+    exit
+fi
+
+if (($#)); then
+    hunk show "${sha}" -- "$@"
+else
+    hunk show "${sha}"
+fi

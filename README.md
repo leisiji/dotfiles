@@ -28,7 +28,7 @@ language-server, linter, formatter
 bun add --global \
     bash-language-server vim-language-server \
     markdownlint-cli2 pyright typescript git-split-diffs \
-    typescript-language-server vscode-json-languageserver
+    typescript-language-server vscode-json-languageserver hunkdiff
 cd $HOME/.bun/bin/ && ls | xargs sed -i "1s/\/usr\/bin\/env node/\/usr\/bin\/env bun/"
 
 paru -S \
