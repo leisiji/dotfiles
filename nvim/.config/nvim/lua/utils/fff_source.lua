@@ -924,6 +924,43 @@ function M.zoxide()
   })
 end
 
+--- Filename token used as the grep filename constraint for the current buffer:
+--- its path relative to `M.search_dir()`, or just the basename when the buffer
+--- lives outside that root (e.g. an unsaved/symlinked path).
+---@return string|nil
+local function current_file_token()
+  local file = vim.fn.expand("%:p")
+  if file == "" then
+    return nil
+  end
+  local abs = realpath(vim.fs.normalize(file))
+  local base = realpath(M.search_dir())
+  local prefix = base == "/" and "/" or (base .. "/")
+  if vim.startswith(abs, prefix) then
+    return abs:sub(#prefix + 1)
+  end
+  return vim.fs.basename(abs)
+end
+
+--- Whether fff's query parser will treat `name` as a filename constraint
+--- (`Constraint::FilePath`, which scopes a grep to that file). Mirrors
+--- `Constraint::is_filename_constraint_token` in fff-query-parser: the token
+--- must be wildcard-free and its basename must carry a plausible extension
+--- (`ext` starting with an ASCII letter, at most 10 alphanumeric chars).
+--- Without one — e.g. `arch/arm/configs/multi_v7_defconfig` — the prefilled
+--- path falls through to literal grep text, so the search looks for the path
+--- string itself inside file contents and returns nothing.
+---@param name string
+---@return boolean
+local function fff_accepts_filename_constraint(name)
+  if name == "" or name:find("[%*%?%[%]{}]") then
+    return false
+  end
+  local basename = name:match("[^/]+$") or name
+  local ext = basename:match("%.([%w]+)$")
+  return ext ~= nil and #ext <= 10 and ext:match("^[A-Za-z][A-Za-z0-9]*$") ~= nil
+end
+
 --- Build `live_grep` options that search the current buffer's file.
 --- The picker is re-rooted at the buffer's git root (`M.search_dir()`), so the
 --- filename constraint is the buffer's path relative to that root. Only when the
@@ -980,9 +1017,11 @@ local function indexed_by_fff(abs, base)
 end
 
 --- Grep the current buffer's file in the fff picker. Uses fff's builtin grep
---- (filename constraint over the indexed tree) when the file is indexed, and a
---- custom per-line source when it is not (hidden / gitignored files such as
---- linux's `.config`, which fff never indexes).
+--- (filename constraint over the indexed tree) when the file is indexed *and*
+--- fff can express its path as a filename constraint, and a custom per-line
+--- source otherwise — hidden / gitignored files such as linux's `.config`,
+--- which fff never indexes, and extension-less files such as
+--- `arch/arm/configs/multi_v7_defconfig`.
 ---@param extra? string optional extra query (e.g. the word under the cursor)
 function M.grep_current_file(extra)
   local file = vim.fn.expand("%:p")
@@ -992,7 +1031,8 @@ function M.grep_current_file(extra)
   end
   local abs = realpath(vim.fs.normalize(file))
   local base = M.search_dir()
-  if indexed_by_fff(abs, base) then
+  local token = current_file_token()
+  if token and indexed_by_fff(abs, base) and fff_accepts_filename_constraint(token) then
     require("fff").live_grep(M.current_file_grep(extra))
     return
   end
