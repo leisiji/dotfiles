@@ -83,12 +83,6 @@ local m = {
         end,
       },
       {
-        "<M-c>",
-        function()
-          require("utils.fff_source").call_incoming()
-        end,
-      },
-      {
         "<leader>b",
         function()
           require("utils.fff_source").buffers()
@@ -557,6 +551,25 @@ local m = {
     init = function()
       vim.o.cmdheight = 0
     end,
+  },
+  {
+    "samirlmahdy/call-hierarchy.nvim",
+    cmd = { "CallHierarchy", "CallHierarchyIncoming", "CallHierarchyOutgoing" },
+    keys = {
+      {
+        "<M-c>",
+        function()
+          require("call-hierarchy").incoming_calls()
+        end,
+        desc = "Incoming calls",
+      },
+    },
+    opts = {
+      keymaps = {
+        toggle_expand = { "<CR>" },
+        toggle_direction = {},
+      },
+    },
   },
   -- {
   --   "chrisgrieser/nvim-lsp-endhints",
