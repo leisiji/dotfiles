@@ -33,8 +33,8 @@ local m = {
         move_down = { "<C-j>", "<Tab>" },
         toggle_select = "<M-w>",
         cycle_grep_modes = "<M-c>",
-        select_tab = "<CR>",
-        select = "<C-o>",
+        select_tab = "<C-t>",
+        select = "<CR>",
         preview_scroll_up = "<M-k>",
         preview_scroll_down = "<M-j>",
       },
@@ -53,7 +53,9 @@ local m = {
       {
         "<C-p>",
         function()
-          require("fff").find_files(require("utils.fff_source").with_dir())
+          require("fff").find_files(require("utils.fff_source").with_dir({
+            keymaps = { select = "<C-o>", select_tab = "<CR>" },
+          }))
         end,
       },
       {
