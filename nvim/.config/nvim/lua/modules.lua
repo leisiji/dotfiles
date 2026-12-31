@@ -40,6 +40,11 @@ local m = {
       },
       layout = {
         prompt_position = "top",
+        preview_position = "right",
+        flex = {
+          size = 130,
+          wrap = "bottom",
+        },
       },
     },
     lazy = false,
@@ -561,7 +566,7 @@ local m = {
     end,
   },
   {
-    "samirlmahdy/call-hierarchy.nvim",
+    "leisiji/call-hierarchy.nvim",
     cmd = { "CallHierarchy", "CallHierarchyIncoming", "CallHierarchyOutgoing" },
     keys = {
       {

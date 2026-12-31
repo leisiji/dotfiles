@@ -4,8 +4,7 @@
 [core]
 	editor = nvim --cmd 'let g:unception_block_while_host_edits=1'
 	excludesfile = ~/.gitignore_global
-	pager = "sh -c 'w=$( (tput cols </dev/tty) 2>/dev/null || echo 80 ); DELTA_FEATURES=$( [ \"$w\" -gt 160 ] && echo +side-by-side ); export DELTA_FEATURES; exec delta --width=$w'"
-
+	pager = "hunk pager"
 	abbrev = 7
 	preloadIndex = true
 

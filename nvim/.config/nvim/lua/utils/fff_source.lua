@@ -162,27 +162,37 @@ function M.open(title, items, opts)
   local fuzzy = require("fff.fuzzy")
   local base = M.search_dir()
   local group_by_file = opts and opts.group_by_file
+  -- Optional `provider(query) -> items` for sources that cannot be snapshotted
+  -- up front (e.g. clangd's `workspace/symbol` truncates any single response):
+  -- the backend is re-queried whenever the prompt changes.
+  local provider = opts and opts.provider
 
   -- Normalise incoming items once, keeping any extra fields (e.g. `_bufnr`).
-  local source = {}
-  for _, it in ipairs(items) do
-    local abs = vim.fs.normalize(realpath(it.filename or it.relative_path or ""))
-    if abs ~= "" then
-      local rel = to_relative(abs, base)
-      local line_content = it.text or it.line_content or ""
-      source[#source + 1] = vim.tbl_extend("force", it, {
-        relative_path = rel,
-        name = vim.fs.basename(abs),
-        line_number = it.lnum or it.line_number or 1,
-        col = math.max(0, (it.col or 1) - 1), -- fff expects 0-based byte col
-        line_content = line_content,
-        is_definition = it.is_definition or false,
-        -- cached lowercase forms for the per-keystroke matcher
-        _lc_lower = line_content:lower(),
-        _rp_lower = rel:lower(),
-      })
+  local function normalize(list)
+    local out = {}
+    for _, it in ipairs(list or {}) do
+      local abs = vim.fs.normalize(realpath(it.filename or it.relative_path or ""))
+      if abs ~= "" then
+        local rel = to_relative(abs, base)
+        local line_content = it.text or it.line_content or ""
+        out[#out + 1] = vim.tbl_extend("force", it, {
+          relative_path = rel,
+          name = vim.fs.basename(abs),
+          line_number = it.lnum or it.line_number or 1,
+          col = math.max(0, (it.col or 1) - 1), -- fff expects 0-based byte col
+          line_content = line_content,
+          is_definition = it.is_definition or false,
+          -- cached lowercase forms for the per-keystroke matcher
+          _lc_lower = line_content:lower(),
+          _rp_lower = rel:lower(),
+        })
+      end
     end
+    return out
   end
+
+  local source = normalize(items)
+  local provided_query
 
   local original = fuzzy.live_grep
   -- Mirrors the Rust `fuzzy.live_grep` argument list:
@@ -204,6 +214,14 @@ function M.open(title, items, opts)
       case_sensitive = q:find("%u") ~= nil
     end
     local needle = case_sensitive and q or q:lower()
+
+    if provider and q ~= provided_query then
+      local fresh = provider(q)
+      if fresh then
+        source = normalize(fresh)
+        provided_query = q
+      end
+    end
 
     local regex_fallback_error
     local re
@@ -561,6 +579,11 @@ end
 --- Workspace symbols (LSP `workspace/symbol`, replacement for `:Namu workspace`)
 --- in the fff picker. Zoomed in with the same kind icons / colours as the buffer
 --- symbol picker; results stay grouped per file.
+---
+--- A single `workspace/symbol` response is capped by the server (clangd
+--- defaults to 100 results, and answers the empty query from that same
+--- truncated bucket), so snapshotting once would hide almost every symbol.
+--- The picker therefore re-queries the servers with whatever has been typed.
 function M.workspace_symbols()
   local clients = vim.lsp.get_clients({ method = "workspace/symbol" })
   if #clients == 0 then
@@ -568,34 +591,50 @@ function M.workspace_symbols()
     return
   end
 
-  local pending = #clients
-  local items = {}
-  for _, client in ipairs(clients) do
-    client:request("workspace/symbol", { query = "" }, function(err, result)
-      if err then
-        vim.notify("LSP workspace/symbol error: " .. tostring(err.message or err), vim.log.levels.WARN)
-      elseif result then
-        flatten_symbols(result, items, "")
+  local cache = {}
+  local cached = 0
+  local function query(q)
+    if cache[q] then
+      return cache[q]
+    end
+    local items = {}
+    for _, client in ipairs(clients) do
+      local resp = client:request_sync("workspace/symbol", { query = q, limit = 500 }, 2000)
+      if resp and resp.err then
+        vim.notify(
+          "LSP workspace/symbol error: " .. tostring(resp.err.message or resp.err),
+          vim.log.levels.WARN
+        )
+      elseif resp and resp.result then
+        flatten_symbols(resp.result, items, "")
       end
-      pending = pending - 1
-      if pending == 0 then
-        if #items == 0 then
-          vim.notify("No workspace symbols found", vim.log.levels.INFO)
-          return
+    end
+    table.sort(items, function(a, b)
+      if a.filename == b.filename then
+        if a.lnum == b.lnum then
+          return a.col < b.col
         end
-        table.sort(items, function(a, b)
-          if a.filename == b.filename then
-            if a.lnum == b.lnum then
-              return a.col < b.col
-            end
-            return a.lnum < b.lnum
-          end
-          return a.filename < b.filename
-        end)
-        M.open("Workspace Symbols", items, { group_by_file = true })
+        return a.lnum < b.lnum
       end
+      return a.filename < b.filename
     end)
+    if cached >= 32 then
+      cache = {}
+      cached = 0
+    end
+    cache[q] = items
+    cached = cached + 1
+    return items
   end
+
+  if #query("") == 0 then
+    vim.notify("No workspace symbols found", vim.log.levels.INFO)
+    return
+  end
+  M.open("Workspace Symbols", {}, {
+    group_by_file = true,
+    provider = query,
+  })
 end
 
 --- Switch the current window to a buffer, honouring fff's split actions.
@@ -624,31 +663,34 @@ function M.buffers()
   local items = {}
   for _, info in ipairs(infos) do
     local name = info.name or ""
-    local display = name ~= "" and vim.fn.fnamemodify(name, ":~:.") or "[No Name]"
-    local flags = {}
-    if vim.bo[info.bufnr].modified then
-      flags[#flags + 1] = "[+]"
-    end
-    if not vim.api.nvim_buf_is_loaded(info.bufnr) then
-      flags[#flags + 1] = "[unloaded]"
-    end
-    if #flags > 0 then
-      display = display .. " " .. table.concat(flags, " ")
-    end
+    local buftype = vim.api.nvim_get_option_value("buftype", { buf = info.bufnr })
+    -- Only real file buffers: skip [No Name] buffers and special buffers
+    -- (help, terminal, quickfix, prompt, nofile, ...).
+    if name ~= "" and buftype == "" then
+      local display = vim.fn.fnamemodify(name, ":~:.")
+      local flags = {}
+      if vim.bo[info.bufnr].modified then
+        flags[#flags + 1] = "[+]"
+      end
+      if not vim.api.nvim_buf_is_loaded(info.bufnr) then
+        flags[#flags + 1] = "[unloaded]"
+      end
+      if #flags > 0 then
+        display = display .. " " .. table.concat(flags, " ")
+      end
 
-    items[#items + 1] = {
-      -- keep a non-empty path so fff can canonicalize the item; the real
-      -- buffer number is what we act on in `on_submit`
-      filename = name ~= "" and name or ("[No Name] " .. info.bufnr),
-      lnum = 1,
-      col = 1,
-      text = display,
-      _bufnr = info.bufnr,
-    }
+      items[#items + 1] = {
+        filename = name,
+        lnum = 1,
+        col = 1,
+        text = display,
+        _bufnr = info.bufnr,
+      }
+    end
   end
 
   if #items == 0 then
-    vim.notify("No listed buffers", vim.log.levels.INFO)
+    vim.notify("No listed file buffers", vim.log.levels.INFO)
     return
   end
 
@@ -681,8 +723,7 @@ function M.oldfiles()
     return
   end
 
-  -- file list only: no preview pane
-  M.open("Oldfiles", items, { preview = { enabled = false } })
+  M.open("Oldfiles", items)
 end
 
 --- Vim/Neovim help tags from every `doc/tags` on the runtimepath.
@@ -821,7 +862,7 @@ end
 ---@return { cwd: string, query: string }
 function M.current_file_grep(extra)
   local dir = M.search_dir()
-  local opts = { cwd = dir, preview = { enabled = false } }
+  local opts = { cwd = dir }
   local file = vim.fn.expand("%:p")
   if file == "" then
     opts.query = extra or ""
@@ -901,7 +942,6 @@ function M.grep_current_file(extra)
   local title = "File: " .. vim.fs.basename(abs)
   M.open(title, items, {
     query = (extra and extra ~= "") and extra or nil,
-    preview = { enabled = false },
   })
 end
 

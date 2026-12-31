@@ -60,6 +60,35 @@ herdr plugin
 herdr plugin install hitaishi2222/herdr-fingers
 ```
 
+## Hunk on Termux (Android)
+
+Android's bionic libc cannot load OpenTUI's native library, so install the Linux arm64
+Hunk build through Bun and run it with Termux's glibc runtime.
+
+```bash
+pkg install -y glibc-repo
+pkg install -y glibc-runner
+
+bun add -g hunkdiff
+# Bun skips linux optional dependencies on Android, so name the platform explicitly.
+bun add -g hunkdiff-linux-arm64 --os=linux --cpu=arm64 --libc=glibc
+
+HUNK_BIN="$HOME/.bun/install/global/node_modules/hunkdiff-linux-arm64/bin/hunk"
+# Only set the interpreter: --set-rpath makes the Bun binary segfault.
+env -u LD_PRELOAD "$PREFIX/glibc/bin/patchelf" \
+    --set-interpreter "$PREFIX/glibc/lib/ld-linux-aarch64.so.1" \
+    "$HUNK_BIN"
+
+cat > "$PREFIX/bin/hunk" <<'EOF'
+#!/data/data/com.termux/files/usr/bin/bash
+# Runs the Linux arm64 Hunk build, which needs Termux's glibc runtime on Android.
+# Android's bionic libc cannot load OpenTUI's native library.
+unset LD_PRELOAD
+exec "$HOME/.bun/install/global/node_modules/hunkdiff-linux-arm64/bin/hunk" "$@"
+EOF
+chmod 755 "$PREFIX/bin/hunk"
+```
+
 software can also be downloaded from below links:
 
 - [fzf](https://github.com/junegunn/fzf/releases)
