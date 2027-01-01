@@ -1,0 +1,217 @@
+# Umbriel configuration migrated from niri (~/.config/niri/config.kdl).
+# Check changes with: umbriel config validate
+# Full reference: https://docs.noctalia.dev/umbriel/
+
+# ==============================================================================
+# General / startup
+# niri: spawn-at-startup "noctalia" / "kanshi"
+[general]
+autostart = ["noctalia", "kanshi"]
+# niri shows the hotkey overlay at startup.
+show_cheatsheet = true
+
+# ==============================================================================
+# Environment
+# niri also set GTK_IM_MODULE, SDL_IM_MODULE and GLFW_IM_MODULE to null
+# (unset). Umbriel only accepts string values, so those are left unset here.
+[environment]
+QT_IM_MODULE = "fcitx"
+QT_QPA_PLATFORMTHEME = "qt6ct"
+XMODIFIERS = "@im=fcitx"
+QT_IM_MODULES = "wayland;fcitx"
+
+# ==============================================================================
+# Input
+# niri: xkb layout "us", options "caps:escape"; touchpad tap + natural-scroll.
+[input.keyboard]
+layout = "us"
+options = "caps:escape"
+
+[input.touchpad]
+tap = true
+natural_scroll = true
+
+# niri: focus-follows-mouse max-scroll-amount="0%"
+[input.focus]
+follows_mouse = "sloppy"
+follows_mouse_max_scroll = 0.0
+
+# ==============================================================================
+# Outputs
+[output.eDP-2]
+scale = 1.75
+
+[output.HDMI-A-1]
+scale = 2.5
+
+# ==============================================================================
+# Layout
+# niri: gaps 0, center-focused-column "never",
+# preset-column-widths 0.33333 / 0.5 / 0.66667, default-column-width 0.5.
+[layout]
+gap = 0
+extent_presets = [0.33333, 0.5, 0.66667]
+
+[layout.scrolling]
+center_focused = "never"
+default_extent_fraction = 0.5
+
+# ==============================================================================
+# Appearance
+# niri: focus-ring width 4, active #7fc8ff, inactive #505050; border off;
+# square corners (geometry-corner-radius was not enabled); prefer-no-csd unset.
+[appearance]
+border_width = 0
+outer_border_width = 0
+corner_radius = 0
+prefer_no_csd = false
+
+# niri: shadow was not enabled. Values are kept from its shadow block in case
+# it is turned back on.
+[appearance.shadow]
+enabled = false
+softness = 30
+offset_x = 0
+offset_y = 5
+
+[colors]
+# niri: shadow color "#0007" -> 8-digit #RRGGBBAA
+shadow = "#00000077"
+
+[colors.border]
+focused = "#7fc8ff"
+unfocused = "#505050"
+
+# ==============================================================================
+# Window rules
+# niri: window-rule { open-maximized true; }
+[[window_rule]]
+default_maximize = true
+
+# niri: open Firefox Picture-in-Picture floating.
+[[window_rule]]
+match.app_id = "firefox$"
+match.title = "^Picture-in-Picture$"
+default_floating = true
+default_maximize = false
+
+# ==============================================================================
+# Hot corners
+# niri: gestures { hot-corners { off; } }
+[hot_corners.top_left]
+enabled = false
+
+# ==============================================================================
+# Keybinds
+# Defining this table replaces Umbriel's built-in bind set, so every active
+# niri bind is listed below.
+[keybinds]
+
+# Applications and session
+"Mod+Shift+Slash" = "cheatsheet-toggle"
+"Mod+T" = "spawn tty7"
+"Mod+D" = "spawn noctalia msg panel-toggle launcher"
+"Mod+E" = "spawn dolphin"
+"Super+L" = "spawn noctalia msg session lock-and-suspend"
+
+# Toggle the AULA Hall-effect keyboard between onboard profile 0 and 1.
+"Mod+M" = '''spawn out=$(aula he-profile 2>&1) || { notify-send "Keyboard profile" "$out"; exit 1; }; cur=$(printf '%s\n' "$out" | sed -n 's/^active config (profile): *//p'); next=0; [ "$cur" = 0 ] && next=1; aula he-profile "$next" 2>&1 || notify-send "Keyboard profile" "failed to switch to $next"'''
+
+# niri: Super+Alt+S allow-when-locked=true { spawn-sh "pkill orca || exec orca"; }
+"Super+Alt+S" = { action = "spawn pkill orca || exec orca", allow_when_locked = true }
+
+# Media, volume and brightness keys (routed through Noctalia for its OSDs)
+"XF86AudioRaiseVolume" = { action = "spawn noctalia msg volume-up", allow_when_locked = true }
+"XF86AudioLowerVolume" = { action = "spawn noctalia msg volume-down", allow_when_locked = true }
+"XF86AudioMute" = { action = "spawn noctalia msg volume-mute", allow_when_locked = true, repeat = false }
+"XF86AudioMicMute" = { action = "spawn noctalia msg mic-mute", allow_when_locked = true, repeat = false }
+"XF86AudioPlay" = { action = "spawn noctalia msg media toggle", allow_when_locked = true, repeat = false }
+"XF86AudioStop" = { action = "spawn noctalia msg media stop", allow_when_locked = true, repeat = false }
+"XF86AudioPrev" = { action = "spawn noctalia msg media previous", allow_when_locked = true }
+"XF86AudioNext" = { action = "spawn noctalia msg media next", allow_when_locked = true }
+"XF86MonBrightnessUp" = { action = "spawn noctalia msg brightness-up", allow_when_locked = true }
+"XF86MonBrightnessDown" = { action = "spawn noctalia msg brightness-down", allow_when_locked = true }
+
+# Focus and window movement
+# Umbriel 1.1.0 has no built-in MRU window switcher action; use Noctalia's.
+"Alt+Tab" = { action = "spawn noctalia msg window-switcher hold", repeat = false }
+"Alt+Shift+Tab" = { action = "spawn noctalia msg window-switcher hold reverse", repeat = false }
+"Mod+Tab" = { action = "overview-toggle", repeat = false }
+"Mod+Shift+Q" = { action = "window-close", repeat = false }
+"Mod+H" = "window-focus-left"
+"Mod+N" = "window-focus-right"
+"Mod+J" = "window-focus-or-workspace-down"
+"Mod+K" = "window-focus-or-workspace-up"
+"Mod+Home" = "column-focus-first"
+"Mod+End" = "column-focus-last"
+"Mod+Ctrl+Home" = "column-move-to-first"
+"Mod+Ctrl+End" = "column-move-to-last"
+
+# Workspaces
+"Mod+Page_Down" = "workspace-next"
+"Mod+Page_Up" = "workspace-previous"
+"Mod+U" = "workspace-next"
+"Mod+I" = "workspace-previous"
+"Mod+Ctrl+Page_Down" = "column-move-to-workspace-next"
+"Mod+Ctrl+Page_Up" = "column-move-to-workspace-previous"
+"Mod+Ctrl+U" = "column-move-to-workspace-next"
+"Mod+Ctrl+I" = "column-move-to-workspace-previous"
+"Mod+Shift+U" = "workspace-move-down"
+"Mod+Shift+I" = "workspace-move-up"
+"Mod+WheelDown" = { action = "workspace-next", cooldown_ms = 150 }
+"Mod+WheelUp" = { action = "workspace-previous", cooldown_ms = 150 }
+"Alt+WheelDown" = "window-focus-right"
+"Alt+WheelUp" = "window-focus-left"
+
+"Mod+1" = "workspace-switch --index 1"
+"Mod+2" = "workspace-switch --index 2"
+"Mod+3" = "workspace-switch --index 3"
+"Mod+4" = "workspace-switch --index 4"
+"Mod+5" = "workspace-switch --index 5"
+"Mod+6" = "workspace-switch --index 6"
+"Mod+7" = "workspace-switch --index 7"
+"Mod+8" = "workspace-switch --index 8"
+"Mod+9" = "workspace-switch --index 9"
+"Mod+Shift+1" = "column-move-to-workspace --index 1"
+"Mod+Shift+2" = "column-move-to-workspace --index 2"
+"Mod+Shift+3" = "column-move-to-workspace --index 3"
+"Mod+Shift+4" = "column-move-to-workspace --index 4"
+"Mod+Shift+5" = "column-move-to-workspace --index 5"
+"Mod+Shift+6" = "column-move-to-workspace --index 6"
+"Mod+Shift+7" = "column-move-to-workspace --index 7"
+"Mod+Shift+8" = "column-move-to-workspace --index 8"
+"Mod+Shift+9" = "column-move-to-workspace --index 9"
+
+# Columns and windows
+"Mod+BracketLeft" = "window-consume-or-expel-left"
+"Mod+BracketRight" = "window-consume-or-expel-right"
+"Mod+Comma" = "window-consume-from-right"
+"Mod+Period" = "window-consume-or-expel-right"
+"Mod+R" = "window-cycle-primary-extent"
+"Mod+Shift+R" = "window-cycle-secondary-extent"
+# niri: reset-window-height (umbriel has no auto reset; 1.0 = full column height)
+"Mod+Ctrl+R" = "window-set-secondary-extent 1"
+"Mod+F" = "window-toggle-maximize"
+"Mod+Shift+F" = "window-toggle-fullscreen"
+# niri: expand-column-to-available-width / center-visible-columns have no
+# direct umbriel equivalents.
+"Mod+C" = "column-center"
+"Mod+Minus" = "window-modify-primary-extent -0.1"
+"Mod+Equal" = "window-modify-primary-extent +0.1"
+"Mod+Shift+Minus" = "window-modify-secondary-extent -0.1"
+"Mod+Shift+Equal" = "window-modify-secondary-extent +0.1"
+"Mod+V" = "window-toggle-floating"
+"Mod+Shift+V" = "window-focus-switch-floating"
+"Mod+W" = "column-toggle-tabbed"
+
+# Screenshots (niri built-in screenshot actions; handled by Noctalia here)
+"Print" = "spawn noctalia msg screenshot-region"
+"Ctrl+Print" = "spawn noctalia msg screenshot-fullscreen"
+"Alt+Print" = "spawn noctalia msg screenshot-window"
+
+# Session
+"Mod+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true }
+"Mod+Shift+E" = "session-quit"
+"Ctrl+Alt+Delete" = "session-quit"
+# niri: power-off-monitors. Run `umbriel msg dpms-on` to power them back on.
+"Mod+Shift+P" = "dpms-off"

@@ -27,19 +27,44 @@
   "dim_inactive_panes": true,
   "auto_hide_titlebar_buttons": false,
   "keybindings": {
-    "NextTab": [
-      "secondary-shift-m"
+    "FocusNextPane": [
+      "alt-p"
     ],
-    "FocusPaneLeft": [
-      "alt-n h"
+    "ToggleEditorProblems": [],
+    "FindInTerminal": [
+      "alt-n /"
+    ],
+    "FocusPaneDown": [
+      "alt-n j"
+    ],
+    "ActivateTab1": [
+      "alt-n 1"
+    ],
+    "ShowRightPanelFiles": [
+      "alt-n b"
+    ],
+    "InsertNewline": [],
+    "RenameTab": [
+      "alt-n ,"
+    ],
+    "NewTab": [
+      "alt-n c"
+    ],
+    "FocusPaneUp": [
+      "alt-n k"
+    ],
+    "ToggleFullscreen": [
+      "alt-enter"
     ],
     "ToggleCopyMode": [
       "alt-i"
     ],
+    "ActivateTab2": [
+      "alt-n 2"
+    ],
     "SplitRight": [
       "alt-n -"
     ],
-    "InsertNewline": [],
     "FocusPaneRight": [
       "alt-n l"
     ],
@@ -49,39 +74,14 @@
     "SplitDown": [
       "alt-n _"
     ],
-    "ShowRightPanelFiles": [
-      "alt-n b"
-    ],
-    "ToggleEditorProblems": [],
-    "ActivateTab1": [
-      "alt-n 1"
-    ],
-    "NewTab": [
-      "alt-n c"
-    ],
     "PasteText": [
       "secondary-shift-v"
     ],
-    "ActivateTab2": [
-      "alt-n 2"
+    "NextTab": [
+      "secondary-shift-m"
     ],
-    "FocusPaneDown": [
-      "alt-n j"
-    ],
-    "RenameTab": [
-      "alt-n ,"
-    ],
-    "FocusNextPane": [
-      "alt-p"
-    ],
-    "ToggleFullscreen": [
-      "alt-enter"
-    ],
-    "FindInTerminal": [
-      "alt-n /"
-    ],
-    "FocusPaneUp": [
-      "alt-n k"
+    "FocusPaneLeft": [
+      "alt-n h"
     ]
   },
   "keybinding_preset": "tmux",
@@ -159,8 +159,8 @@
   "agent_launch": {},
   "agent_frecency": {
     "pi": {
-      "count": 12,
-      "last_used": 1797172363
+      "count": 21,
+      "last_used": 1798788617
     }
   },
   "worktree_setup_trust": {},
